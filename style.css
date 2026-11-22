@@ -178,63 +178,108 @@ svg { display: block; }
   display: flex;
   flex-direction: column;
   z-index: 30;
-  padding: 8px 0;
+  padding: 10px 0;
   overflow: hidden;
+  overflow-y: auto;
+}
+
+.draw-toolbar::-webkit-scrollbar { width: 6px; }
+.draw-toolbar::-webkit-scrollbar-thumb {
+  background: #363a45;
+  border-radius: 4px;
+}
+
+.toolbar-scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .toolbar-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 6px;
+  gap: 6px;
+  padding: 6px 8px;
 }
 
-.toolbar-divider {
-  height: 1px;
-  background: var(--line);
-  margin: 6px 8px;
+.toolbar-footer {
+  margin-top: auto;
+  padding: 8px 6px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: center;
 }
+
+.tb-label {
+  display: none;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  margin-inline-start: 6px;
+}
+.tb-btn.is-active .tb-label { color: var(--text); }
 
 .tb-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: grid;
-  place-items: center;
+  grid-template-columns: 36px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
+  transition: background 0.14s ease, color 0.14s ease;
+  position: relative;
+  text-align: right;
 }
-
-.tb-btn svg { width: 18px; height: 18px; }
+.tb-btn svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.tb-btn .tb-caret { width: 12px; height: 12px; flex: 0 0 auto; opacity: 0.6; margin-inline-start: auto; }
 
 .tb-btn:hover { background: var(--hover); color: var(--text); }
-.tb-btn.is-active { background: var(--hover); color: var(--text); }
+.tb-btn.is-active { background: rgba(41, 98, 255, 0.15); color: var(--blue); }
+.tb-btn.is-active svg { stroke: var(--blue); }
 .tb-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
-/* ---------------------------------------------------------------- trend line dropdown */
+.tb-btn-small { width: 34px; height: 34px; grid-template-columns: 34px; padding: 0; }
+.tb-btn-small svg { width: 16px; height: 16px; }
+
+/* Dropdown menu attached to a toolbar button */
+.tb-dropdown-wrap { position: relative; display: flex; flex-direction: column; }
+
 .dropdown-menu {
-  position: fixed;
-  top: calc(var(--topbar-h) + 10px);
-  left: 60px;
-  min-width: 180px;
+  position: absolute;
+  top: 0;
+  left: 100%;
+  min-width: 170px;
+  margin-inline-start: 8px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  z-index: 40;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  z-index: 45;
   padding: 4px 0;
   overflow: hidden;
+  transform-origin: top left;
+  transform: scale(0.95);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 0.12s ease, opacity 0.12s ease;
 }
-
 .dropdown-menu.hidden { display: none; }
+.dropdown-menu:not(.hidden) {
+  transform: scale(1);
+  opacity: 1;
+  visibility: visible;
+}
 
 .dropdown-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 6px 12px;
   width: 100%;
   border: 0;
@@ -244,21 +289,13 @@ svg { display: block; }
   cursor: pointer;
   font-size: 12px;
 }
+.dropdown-item:hover { background: var(--hover); color: var(--text); }
+.dropdown-item.is-active { background: rgba(41, 98, 255, 0.15); color: var(--text); }
+.dropdown-item.is-active .tb-radio { stroke: var(--blue); }
 
-.dropdown-item:hover {
-  background: var(--hover);
-  color: var(--text);
-}
+.tb-radio { width: 16px; height: 16px; flex: 0 0 auto; fill: transparent; stroke: var(--muted); }
 
-.dropdown-item .star {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  opacity: 0.4;
-  margin-inline-start: auto;
-}
-
-.dropdown-item:hover .star { opacity: 0.8; }
+/* ---------------------------------------------------------------- stage */
 
 /* ---------------------------------------------------------------- stage */
 .stage {
