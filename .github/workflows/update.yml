@@ -27,22 +27,15 @@ jobs:
           python-version: "3.11"
 
       # fetch_data.py uses only the standard library (urllib + json), so there
-      # is nothing to pip install.
-      #
-      # TSETMC drops connections from most non-Iranian networks, which is why a
-      # GitHub-hosted runner cannot reach it directly. `--auto-proxy` makes the
-      # script race free Iranian HTTP proxies against the real endpoint and
-      # continue through the first one that answers; the proxy is also reused
-      # for the daily history seeds. Set the optional TSETMC_PROXY secret to pin
-      # a stable (paid) proxy and skip discovery entirely.
-      - name: Fetch TSETMC data
+      # is nothing to pip install. It now reads live market data from BrsApi.ir
+      # (AllSymbols endpoint) instead of TSETMC, so no proxy is needed.
+      # The BRS_API_KEY secret must be configured in the repository settings.
+      - name: Fetch BrsApi data
         id: fetch
-        # Keep going so the site still gets re-encrypted when TSETMC is unreachable
-        # from the runner; the job is failed explicitly at the end.
         continue-on-error: true
         env:
-          TSETMC_PROXY: ${{ secrets.TSETMC_PROXY }}
-        run: timeout 900 python fetch_data.py -o data.json --bars 150 --history 8 --auto-proxy
+          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
+        run: timeout 900 python fetch_data.py -o data.json --bars 150 --history 0
 
       - name: Copy plain index.src.html to index.html
         run: cp index.src.html index.html
@@ -62,5 +55,5 @@ jobs:
       - name: Fail when the market data refresh failed
         if: steps.fetch.outcome == 'failure'
         run: |
-          echo "::error::TSETMC was unreachable from the runner; data.json was not refreshed (the site is still re-encrypted)."
+          echo "::error::BrsApi was unreachable from the runner; data.json was not refreshed."
           exit 1
