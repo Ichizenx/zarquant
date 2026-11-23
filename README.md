@@ -6,7 +6,10 @@ right. No backend, no bundler — plain HTML, CSS and JavaScript served by GitHu
 
 - **Live site:** https://ichizenx.github.io/zarquant/
 - **Access password:** `e19m_1iLL` (the page itself is encrypted with StatiCrypt)
-- **Data:** `data.json`, refreshed by a scheduled GitHub Action
+- **Data:** `data.json`, refreshed by a scheduled GitHub Action from
+  `https://api.brsapi.ir/Market/GetMarketWatch` (Bearer auth). Output schema:
+  `{"last_updated", "total_symbols", "symbols": [{symbol, close, volume, value,
+  real_buy, real_sell, money_flow, is_halted}]}`.
 
 ## Layout
 
@@ -31,8 +34,8 @@ top bar   brand · daily/weekly/monthly · sync time · refresh
 | `style.css` | Flat dark theme, grid layout, responsive drawer for the watchlist. |
 | `chart.js` | Canvas candlestick engine: crosshair, zoom, pan, volume, price/time axes. |
 | `script.js` | Data loading, watchlist, search, selection, history cache, chrome. |
-| `fetch_data.py` | TSETMC → `data.json` (standard library only). |
-| `data.json` | Generated dataset (~480 KB): market watch + seeded daily candles. |
+| `fetch_data.py` | BrsApi → `data.json` (standard library only). |
+| `data.json` | Generated dataset: market watch (flat `symbols[]` schema). |
 | `.github/workflows/update.yml` | Daily refresh + StatiCrypt encryption + commit. |
 | `PROJECT_NOTES.md` | Architecture, data schema and handover notes. |
 
@@ -50,14 +53,13 @@ python -m http.server 8765 --bind 127.0.0.1
 ## Refreshing data
 
 ```powershell
-python fetch_data.py -o data.json            # 150 candles, 8 seeds per group
-python fetch_data.py --history 0             # market watch only
-python fetch_data.py --auto-proxy            # discover a free Iranian proxy if blocked
-python fetch_data.py --proxy http://host:port  # pin one proxy (repeatable)
-python fetch_data.py --insecure              # networks with a TLS-inspecting proxy
+python fetch_data.py -o data.json            # market watch only
 ```
 
-TSETMC geo-blocks most non-Iranian networks, including GitHub-hosted runners, so the
-scheduled job runs with `--auto-proxy`: it races free Iranian HTTP proxies against the
-live endpoint and continues through the first one that answers. Pin a stable proxy with
-the `TSETMC_PROXY` secret to skip discovery. See `PROJECT_NOTES.md` §4.2 for details.
+The BrsApi endpoint requires a Bearer token. Set `BRS_API_KEY` in your environment
+or use the hardcoded fallback placeholder in `fetch_data.py` for local testing.
+
+BrsApi does not provide historical candles, insCodes, or per-symbol classification,
+so `data.json` contains current market watch data only. The chart shows no seeded
+history; on-demand TSETMC history fetch is unavailable because `insCode` (`k`) is
+not part of the BrsApi response.

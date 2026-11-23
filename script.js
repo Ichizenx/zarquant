@@ -6,11 +6,7 @@
   "use strict";
 
   var CATEGORIES = [
-    { key: "stocks", label: "سهام" },
-    { key: "funds", label: "صندوق‌ها" },
-    { key: "goldFunds", label: "صندوق‌های طلا" },
-    { key: "options", label: "اختیار معامله" },
-    { key: "other", label: "سایر اوراق" },
+    { key: "market", label: "بازار" },
   ];
 
   var GROUP_LABEL = {};
@@ -37,7 +33,7 @@
   var state = {
     data: null,
     query: "",
-    collapsed: new Set(["other"]),
+    collapsed: new Set([]),
     limits: {},
     selected: null,
     tf: "1D",
@@ -120,6 +116,10 @@
   function signedPct(value) {
     if (value === null || value === undefined) return "—";
     return (value > 0 ? "+" : "") + nf2.format(value) + "%";
+  }
+
+  function numOrZero(value) {
+    return typeof value === "number" && isFinite(value) ? value : 0;
   }
 
   function priceText(value) {
@@ -645,18 +645,52 @@
         return res.json();
       })
       .then(function (data) {
-        state.data = data;
+        var symbols = Array.isArray(data.symbols) ? data.symbols : [];
+        var totalValue = 0;
+        var normalized = symbols.map(function (item) {
+          var close = numOrZero(item.close);
+          var volume = numOrZero(item.volume);
+          var value = numOrZero(item.value);
+          totalValue += value;
+          return {
+            symbol: item.symbol || "",
+            s: item.symbol || "",
+            close: close,
+            c: close,
+            p: close,
+            volume: volume,
+            v: volume,
+            value: value,
+            val: value,
+            real_buy: numOrZero(item.real_buy),
+            real_sell: numOrZero(item.real_sell),
+            money_flow: numOrZero(item.money_flow),
+            is_halted: !!item.is_halted,
+            ch: 0,
+            n: "",
+            t: 0,
+            i: "",
+            h: []
+          };
+        });
+        state.data = {
+          updated: data.last_updated || "",
+          totalValue: totalValue,
+          total_symbols: data.total_symbols || symbols.length,
+          symbols: normalized,
+          categories: { market: normalized }
+        };
         state.limits = {};
         el.sync.classList.remove("is-error");
-        el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
+        el.sync.textContent = "به‌روزرسانی: " + whenText(data.last_updated || "");
         renderPulse();
         renderWatchlist();
         var keep = state.selected;
-        if (keep && (data.categories[keep.cat] || [])[keep.index]) {
+        if (keep && (state.data.categories[keep.cat] || [])[keep.index]) {
           selectRow(keep.cat, keep.index);
         } else {
-          var first = (data.categories.stocks || [])[0];
-          if (first) selectRow("stocks", 0);
+          var first = (state.data.categories.market || [])[0];
+          if (first) selectRow("market", 0);
           else showChartState("empty");
         }
       })

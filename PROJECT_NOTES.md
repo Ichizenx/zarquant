@@ -24,7 +24,8 @@ the known constraints.
 | Repository | local clone of `https://github.com/esmaillbeya/bayat.git` (GitHub redirects it to the renamed `Ichizenx/zarquant`, default branch `main`) |
 | Stack | Python 3 standard library (scraper), vanilla HTML/CSS/JS (frontend), GitHub Pages + GitHub Actions |
 | Build step | GitHub Actions only: `fetch_data.py` → `data.json`, then StatiCrypt → `index.html` |
-| Data source | TSETMC JSON APIs on `cdn.tsetmc.com` (market watch + daily price history) |
+| Data source | BrsApi (`https://api.brsapi.ir/Market/GetMarketWatch`, Bearer auth) for market watch;
+  TSETMC CDN only for on-demand per-symbol history in the browser |
 | Language / direction | Persian (fa), RTL, dark theme, flat design (no gradients, no 3D) |
 | Site password | `e19m_1iLL` (public fallback in the workflow; a `STATICRYPT_PASSWORD` secret overrides it) |
 
@@ -61,52 +62,22 @@ in the repository root.
 
 ### 2.1 The scraper (`fetch_data.py`)
 
-Standard library only (`urllib`, `json`, `gzip`, `concurrent.futures`) — CI needs no
-`pip install`.
+Standard library only (`urllib`, `json`) — CI needs no `pip install`.
 
-* **Market watch:** `GET https://cdn.tsetmc.com/api/ClosingPrice/GetMarketWatch` with
-  `market=0`, `paperTypes[0]=1`, `showTraded=true`, `withBestLimits=false`, `hEven=0`, `RefID=0`.
-  Browser-like headers are required (`User-Agent`, `Referer: https://www.tsetmc.com/`).
-* **History seeds:** `GET …/GetClosingPriceDailyList/{insCode}/{bars}` for the most liquid
-  symbols of each displayed group (default 8 per group, 150 bars). The last path segment is
-  the bar count, so responses stay small (~40 KB for 120 bars). Requests run in a thread pool.
-* **Hardening:** `socket.setdefaulttimeout(20)`, 3 attempts with backoff, per-call budget,
-  `Accept-Encoding: gzip`, and a `--insecure` flag for networks behind a TLS-inspecting proxy
-  (never use it in CI).
-* **Geo-blocking / transport selection** — TSETMC drops connections from most non-Iranian
-  networks, so a GitHub runner cannot reach `cdn.tsetmc.com` directly (verified: 30 s connect
-  timeouts from `ubuntu-latest`). `choose_transport()` resolves this at runtime:
-
-  | Order | Attempt | Notes |
-  | --- | --- | --- |
-  | 1 | direct connection | kept for local runs and for runners that can reach TSETMC |
-  | 2 | explicit proxies | `--proxy URL` (repeatable) and `TSETMC_PROXY` / `HTTP_PROXY` / `HTTPS_PROXY` |
-  | 3 | discovered proxies | only with `--auto-proxy`: free Iranian HTTP proxies from `PROXY_SOURCES`, raced in parallel |
-
-  Discovery collects up to `--proxy-candidates` (default 200) addresses from six public
-  Iranian proxy lists, races them with 24 threads against the *real* market-watch endpoint,
-  and keeps those returning a non-empty `marketwatch` payload (fastest first). The winning
-  transport is reused for the history seeds. Free proxies live for hours, so they are never
-  hardcoded — a proxy that worked on one run is usually dead on the next (observed: the two
-  proxies found at 10:19 UTC were both gone by 10:40). If every transport fails, the script
-  exits non-zero with a clear message and `data.json` is left untouched.
-* **Classification** (checked in this order) uses the codes carried in each row (`flow`, `csv`)
-  plus name keywords:
-
-| Rule | Group |
-| --- | --- |
-| Name contains `اختيار` (call/put contracts) | `options` |
-| `flow == 3` (derivative board) | `other` |
-| `csv == "68"` and `flow == 7` (commodity fund board) | `goldFunds` |
-| `csv == "68"` (listed funds / ETFs) | `funds` |
-| `flow == 6` or `flow == 7` | `other` |
-| Debt keywords (`مرابحه`, `صكوك`, `مشاركت`, `اعتبارمولد`) | `other` |
-| Everything else | `stocks` |
-
-Each group is sorted by traded value (descending); gold funds keep only instruments that
-traded today.
-
-**Corporate-action adjustment.** `GetClosingPriceDailyList` returns *raw* prices, so a split or
+* **Market watch:** `GET https://api.brsapi.ir/Market/GetMarketWatch` with
+  `Authorization: Bearer <API_KEY>` header. The API key is read from the
+  `BRS_API_KEY` environment variable, with a hardcoded fallback placeholder
+  for local manual testing.
+* **No history seeds:** BrsApi does not provide historical daily candles,
+  insCodes, or per-symbol classification, so `data.json` contains current
+  market watch data only. The chart shows no seeded history; on-demand
+  TSETMC history fetch is unavailable because `insCode` (`k`) is not part of
+  the BrsApi response.
+* **No geo-blocking workaround needed:** BrsApi is the data source instead of
+  TSETMC CDN, so proxy discovery and transport selection are not required.
+* **No classification:** all symbols land in a single "بازار" (market) group.
+  The old group-based classification (options, funds, gold funds, other) is
+  not applicable because BrsApi does not supply flow/sector codes.
 capital increase appears as a cliff (e.g. فولاد drops −26 % on 2026-08-01). Every row carries
 `priceYesterday`, the previous close restated in today's price basis; `build_bars()` walks the
 rows newest→oldest and multiplies an accumulated factor (`priceYesterday / real previous close`)
@@ -117,33 +88,43 @@ is continuous and matches today's quotes.
 
 ```json
 {
-  "updated": "2026-11-14T12:11:00+03:30",
-  "source": "TSETMC market watch (cdn.tsetmc.com)",
-  "counts": { "stocks": 812, "funds": 335, "goldFunds": 56, "options": 529, "other": 34 },
-  "totalValue": 892000000000000,
-  "history": { "bars": 150, "symbols": 32 },
-  "categories": {
-    "stocks": [ { "s": "فولاد", "n": "فولاد مبارکه اصفهان", "p": 5090, "c": 5010,
-                  "ch": 2.83, "v": 3738000000, "val": 18700000000000, "t": 36574,
-                  "i": "IRO1FOLD0001", "k": "46348559193224090",
-                  "h": [[20260808, 2305, 2374, 2305, 2332, 8751481850], "…"] } ]
-  }
+  "last_updated": "2026-11-23 12:13:58",
+  "total_symbols": 807,
+  "symbols": [
+    {
+      "symbol": "فولاد",
+      "close": 5120.0,
+      "volume": 2793124491.0,
+      "value": 14296998264730.0,
+      "real_buy": 100.0,
+      "real_sell": 50.0,
+      "money_flow": 51200.0,
+      "is_halted": false
+    },
+    ...
+  ]
 }
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `s` | Symbol (نماد) |
-| `n` | Company / instrument name |
-| `p` | Last traded price, rials (live during the session) |
-| `c` | Closing price, rials |
-| `ch` | Change vs. previous close, percent |
-| `v` | Volume, shares |
-| `val` | Traded value, rials |
-| `t` | Number of trades |
-| `i` | ISIN |
-| `k` | TSETMC `insCode` — required to fetch more history in the browser |
-| `h` | Optional seed candles, oldest→newest: `[yyyymmdd, open, high, low, close, volume]`, already adjusted |
+| `last_updated` | Tehran timestamp (YYYY-MM-DD HH:MM:SS) |
+| `total_symbols` | Number of symbols in the list |
+| `symbols[].symbol` | Symbol (نماد) |
+| `symbols[].close` | Closing price, rials |
+| `symbols[].volume` | Volume, shares |
+| `symbols[].value` | Traded value, rials |
+| `symbols[].real_buy` | Real (individual) buy volume |
+| `symbols[].real_sell` | Real (individual) sell volume |
+| `symbols[].money_flow` | `(real_buy − real_sell) × close` |
+| `symbols[].is_halted` | `true` when volume is 0 (symbol halted) |
+
+> The old categorized schema (`categories`, `s/n/p/c/ch/v/val/t/i/k`, `totalValue`,
+> `counts`, `history`) is no longer produced. `script.js` normalizes the flat
+> `symbols[]` list at load time into compatibility fields (`s`, `c`, `p`, `v`,
+> `val`, `ch`, `n`, `t`, `i`, `h`) so existing rendering code continues to work.
+> Fields unavailable from BrsApi (`n`, `ch`, `t`, `i`, `k`, `h`) are set to
+> defaults (`""`, `0`, `0`, `""`, `undefined`, `[]`).
 
 > Any change to these keys must be mirrored in `script.js` (`rowHtml`, `renderDetail`,
 > `barsFromCompact`, `barsFromApi`, `renderPulse`).
@@ -233,13 +214,13 @@ URLs: site → `https://ichizenx.github.io/zarquant/`, data → `…/data.json`.
 * Triggers: `schedule` cron `"30 14 * * *"` (14:30 UTC = **18:00 Tehran**) and
   `workflow_dispatch`.
 * Permissions `contents: write`; concurrency group `update-market-data`; `timeout-minutes: 30`.
-* Steps: checkout → Python 3.11 → `timeout 900 python fetch_data.py -o data.json --bars 150
-  --history 8 --auto-proxy` → Node 20 → `npm install -g staticrypt@3` → encrypt → commit
-  `data.json` + `index.html` → fail the job if the fetch step failed (encryption still runs).
-* Secrets: optional `TSETMC_PROXY` (pins one stable proxy and skips discovery) and optional
+* Steps: checkout → Python 3.11 → `timeout 900 python fetch_data.py -o data.json` → Node 20
+  → `npm install -g staticrypt@3` → encrypt → commit `data.json` + `index.html` → fail the
+  job if the fetch step failed (encryption still runs).
+* Secrets: required `BRS_API_KEY` (Bearer token for api.brsapi.ir) and optional
   `STATICRYPT_PASSWORD` (overrides the built-in password).
-* Typical duration once a proxy is found: ~3–5 min (proxy race ~1–2 min, market watch ~10 s,
-  32 history seeds ~1 min, encryption ~20 s).
+* Typical duration: ~1–2 min (market watch ~10 s, encryption ~20 s). No proxy discovery and
+  no history seeds, so runs are fast and deterministic.
 
 ### 4.1 Password protection (StatiCrypt)
 
@@ -277,37 +258,20 @@ Limitations to remember:
 * Round-trip check (proves the ciphertext is valid): `staticrypt index.html --decrypt -p … `
   must reproduce `index.src.html` byte for byte.
 
-### 4.2 TSETMC geo-blocking — how CI works around it
+### 4.2 Data source — BrsApi (no geo-blocking workaround needed)
 
-GitHub-hosted runners run outside Iran and TSETMC silently drops their connections (measured on
-`ubuntu-latest`: connect timeout after 30 s for `cdn.tsetmc.com`, `www.tsetmc.com` and
-`old.tsetmc.com` alike). Public CORS/reader relays do **not** help — they are refused by TSETMC
-too (`allorigins` 408, `codetabs` 522, `jina` 422, `corsproxy` 401/needs a key).
+The scraper calls `https://api.brsapi.ir/Market/GetMarketWatch` with a Bearer token
+(`BRS_API_KEY`). BrsApi is reachable from GitHub-hosted runners, so no proxy discovery,
+no transport selection, and no geo-blocking workarounds are required. The script uses only
+the standard library (`urllib`, `json`), so CI needs no `pip install`.
 
-The working solution is Option A: `--auto-proxy`.
+BrsApi does not provide historical daily candles, `insCode`s, or per-symbol classification,
+so `data.json` contains current market watch data only. The chart shows no seeded history;
+on-demand TSETMC history fetch is unavailable because `insCode` (`k`) is not part of the
+BrsApi response. All symbols land in a single "بازار" (market) group.
 
-1. The script first tries a direct connection (fast on an Iranian machine).
-2. Then any explicitly configured proxy (`TSETMC_PROXY` secret, `--proxy`, `HTTP(S)_PROXY`).
-3. Then, with `--auto-proxy`, it collects free Iranian HTTP proxies from `PROXY_SOURCES`
-   (proxifly IR lists, ProxyScrape IR, Geonode IR, proxy-list.download IR), races up to 200 of
-   them against the live market-watch endpoint and continues through the fastest one that
-   returns real instruments.
-
-Caveats to keep in mind:
-
-* Free proxies are **ephemeral** (observed lifetime: hours). Discovery therefore runs on every
-  scheduled execution; do not hardcode addresses.
-* The proxy is also used for the history seeds, so a slow proxy makes the run take longer.
-  Seeds are best-effort: if the proxy dies mid-run, `data.json` is still written without them
-  and the browser fetches history on demand.
-* Success is not guaranteed every day — free lists sometimes contain no live Iranian proxy.
-  That is why the job keeps `continue-on-error` on the fetch and still re-encrypts the site.
-  For guaranteed freshness pin a paid Iranian proxy in `TSETMC_PROXY`, or use a self-hosted
-  runner inside Iran.
-* `--insecure` exists only for this development machine, whose network intercepts TLS with a
-  self-signed chain. Never add it to CI.
-* Verify a run with: `gh run list --repo Ichizenx/zarquant` and check that the bot commit moved
-  `data.json`'s `updated` timestamp forward.
+Verify a run with: `gh run list --repo Ichizenx/zarquant` and check that the bot commit moved
+`data.json`'s `last_updated` timestamp forward.
 
 ---
 
@@ -378,18 +342,19 @@ git -C <repo> push origin main
 
 ### 5.5 Changing the scraper
 
-* Endpoint and parameters live at the top of `fetch_data.py`; parsing in `build()` /
-  `to_bar()` / `build_bars()`; grouping in `classify()`.
+* Endpoint and parameters live at the top of `fetch_data.py`; parsing in `fetch_market_data()`
+  and `save_to_json()`.
+* `fetch_data.py` uses only the standard library (`urllib`, `json`) — CI needs no `pip install`.
+  The BrsApi key is read from `BRS_API_KEY` with a hardcoded fallback placeholder for local
+  manual testing.
 * If you add or rename JSON fields, update the matching rendering code in `script.js` **and**
   section 2.2 of this file.
-* Verify classification against real rows before reordering the rules — the order is:
-  options → derivatives → gold funds → funds → certificates → debt keywords → stocks.
-* Keep `data.json` deterministic in structure; the frontend assumes every category exists
-  (even if empty). An empty group is legitimate on holidays.
-* Newly listed symbols report enormous `ch`; the "best gainer" card ignores moves above 100 %.
-* Networking lives in `HttpClient` + `choose_transport()`. Do not bypass them: they own proxy
-  selection, retries and the gzip handling. `PROXY_SOURCES` is the place to add new proxy lists;
-  SOCKS entries are skipped on purpose (the script stays standard-library only).
+* Keep `data.json` deterministic in structure; the frontend assumes a single `symbols[]` list.
+  The old categorized output is no longer produced.
+* Fields unavailable from BrsApi (`n`, `ch`, `t`, `i`, `k`, `h`) are normalized to defaults in
+  `script.js` at load time.
+* Networking lives in `urllib.request` with a 15 s timeout and Bearer auth. There is no proxy
+  selection, no transport choice, no gzip handling, and no `--auto-proxy`/`--insecure` flags.
 
 ### 5.6 Constraints and gotchas
 
@@ -399,9 +364,8 @@ git -C <repo> push origin main
   the chart's last candle is the previous day while the header shows the live quote. That is
   why the chart draws the blue live-price line and the footer shows `کندل آخر`.
 * `sessionStorage` history cache is per tab; it is capped by browser quota, failures are silent.
-* Automated refreshes depend on a reachable transport: direct, a pinned `TSETMC_PROXY`, or a
-  discovered free Iranian proxy (see §4.2). Free proxies are unreliable by nature — a red run
-  means no proxy answered that day, not that the pipeline is broken.
+* Automated refreshes depend on `BRS_API_KEY` being set and api.brsapi.ir being reachable.
+  A red run means BrsApi was unreachable that day, not that the pipeline is broken.
 
 ---
 
@@ -412,7 +376,6 @@ git -C <repo> push origin main
 3. Serve over HTTP and screenshot before/after any UI change (desktop + narrow).
 4. Run a smoke test for clicks, timeframes, chart modes, search and zoom.
 5. Commit only the intended paths; push to `main`; verify the Pages URL after ~1 minute.
-6. If the daily refresh matters, check the last Actions run: the fetch step must report a
-   `Transport:` line (direct / configured proxy / discovered proxy) and the bot commit must move
-   `data.json`'s `updated` timestamp forward. Also check `TSETMC_PROXY` and
-   `STATICRYPT_PASSWORD`.
+6. If the daily refresh matters, check the last Actions run: the fetch step must complete and
+   the bot commit must move `data.json`'s `last_updated` timestamp forward. Also check
+   `BRS_API_KEY` and `STATICRYPT_PASSWORD`.
