@@ -21,7 +21,6 @@
   --blue: #2962ff;
   --topbar-h: 48px;
   --wl-w: 328px;
-  --tb-w: 52px;
   --radius: 4px;
 }
 
@@ -55,11 +54,11 @@ svg { display: block; }
 /* ---------------------------------------------------------------- app grid */
 .app {
   display: grid;
-  grid-template-columns: var(--tb-w) var(--wl-w) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   grid-template-areas:
-    "topbar topbar topbar"
-    "toolbar watchlist stage";
+    "topbar"
+    "stage";
   height: 100vh;
   height: 100dvh;
   background: var(--bg);
@@ -164,136 +163,6 @@ svg { display: block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .wl-toggle { display: none; }
-
-/* ---------------------------------------------------------------- drawing toolbar */
-.draw-toolbar {
-  grid-area: toolbar;
-  position: fixed;
-  top: var(--topbar-h);
-  left: 0;
-  bottom: 0;
-  width: var(--tb-w);
-  background: var(--panel);
-  border-inline-end: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  z-index: 30;
-  padding: 10px 0;
-  overflow: hidden;
-  overflow-y: auto;
-}
-
-.draw-toolbar::-webkit-scrollbar { width: 6px; }
-.draw-toolbar::-webkit-scrollbar-thumb {
-  background: #363a45;
-  border-radius: 4px;
-}
-
-.toolbar-scroll {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.toolbar-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px;
-}
-
-.toolbar-footer {
-  margin-top: auto;
-  padding: 8px 6px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  justify-content: center;
-}
-
-.tb-label {
-  display: none;
-  font-size: 10px;
-  color: var(--muted);
-  white-space: nowrap;
-  margin-inline-start: 6px;
-}
-.tb-btn.is-active .tb-label { color: var(--text); }
-
-.tb-btn {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  grid-template-columns: 36px auto;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
-  position: relative;
-  text-align: right;
-}
-.tb-btn svg { width: 18px; height: 18px; flex: 0 0 auto; }
-.tb-btn .tb-caret { width: 12px; height: 12px; flex: 0 0 auto; opacity: 0.6; margin-inline-start: auto; }
-
-.tb-btn:hover { background: var(--hover); color: var(--text); }
-.tb-btn.is-active { background: rgba(41, 98, 255, 0.15); color: var(--blue); }
-.tb-btn.is-active svg { stroke: var(--blue); }
-.tb-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-
-.tb-btn-small { width: 34px; height: 34px; grid-template-columns: 34px; padding: 0; }
-.tb-btn-small svg { width: 16px; height: 16px; }
-
-/* Dropdown menu attached to a toolbar button */
-.tb-dropdown-wrap { position: relative; display: flex; flex-direction: column; }
-
-.dropdown-menu {
-  position: absolute;
-  top: 0;
-  left: 100%;
-  min-width: 170px;
-  margin-inline-start: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  z-index: 45;
-  padding: 4px 0;
-  overflow: hidden;
-  transform-origin: top left;
-  transform: scale(0.95);
-  opacity: 0;
-  visibility: hidden;
-  transition: transform 0.12s ease, opacity 0.12s ease;
-}
-.dropdown-menu.hidden { display: none; }
-.dropdown-menu:not(.hidden) {
-  transform: scale(1);
-  opacity: 1;
-  visibility: visible;
-}
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  text-align: right;
-  cursor: pointer;
-  font-size: 12px;
-}
-.dropdown-item:hover { background: var(--hover); color: var(--text); }
-.dropdown-item.is-active { background: rgba(41, 98, 255, 0.15); color: var(--text); }
-.dropdown-item.is-active .tb-radio { stroke: var(--blue); }
-
-.tb-radio { width: 16px; height: 16px; flex: 0 0 auto; fill: transparent; stroke: var(--muted); }
 
 /* ---------------------------------------------------------------- stage */
 
@@ -463,39 +332,6 @@ svg { display: block; }
   height: 100%;
   cursor: crosshair;
   touch-action: none;
-}
-
-/* Horizontal drag handle between the price pane and the volume pane */
-.chart-resizer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 6px;
-  cursor: ns-resize;
-  z-index: 12;
-  background: rgba(41, 98, 255, 0.35);
-  opacity: 0.6;
-  pointer-events: auto;
-}
-.chart-resizer:hover, .chart-resizer.is-dragging {
-  background: var(--blue);
-  opacity: 1;
-  height: 8px;
-}
-
-/* Transparent drawing canvas overlay — perfectly covers the chart plot area.
-   pointer-events: none by default so chart crosshair/pan/zoom/hover work;
-   script.js switches to "auto" when a non-crosshair drawing tool is active. */
-.draw-canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-  touch-action: none;
-  z-index: 5;
-  pointer-events: none;
 }
 
 .chart-state {
@@ -887,8 +723,6 @@ svg { display: block; }
       "topbar"
       "stage";
   }
-
-  .draw-toolbar { display: none; }
 
   .wl-toggle { display: grid; }
   .wl-close { display: grid; margin-inline-start: 0; }

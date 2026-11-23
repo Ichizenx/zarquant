@@ -692,6 +692,15 @@
       resetView: resetView,
       setPriceRatio: setPriceRatio,
       getPriceRatio: getPriceRatio,
+      getLayout: function () {
+        return {
+          left: layout.left,
+          right: layout.right,
+          top: layout.top,
+          bottom: layout.bottom,
+          priceBottom: layout.priceBottom,
+        };
+      },
       resize: function () {
         resize();
         tick();
