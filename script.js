@@ -83,6 +83,8 @@
     canvas: $("#candles"),
   };
 
+  var watchlistElement = $("#watchlist");
+
   /* ---------------------------------------------------------------- utils */
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -396,6 +398,7 @@
   }
 
   function markSelected() {
+    if (!el.body) return;
     var previous = el.body.querySelector(".wl-row.is-selected");
     if (previous) previous.classList.remove("is-selected");
     if (!state.selected) return;
@@ -462,7 +465,7 @@
   }
 
   function renderWatchlist() {
-    if (!state.data) return;
+    if (!watchlistElement || !state.data) return;
     var html = CATEGORIES.map(groupHtml).join("");
     el.body.innerHTML = html || "";
     var shown = 0;
@@ -478,6 +481,7 @@
   var wlResizers = [];
 
   function createWatchlistResizers() {
+    if (!watchlistElement) return;
     var body = el.body;
     if (body.querySelector(".wl-resizer")) return;
     wlResizers = [];
@@ -498,6 +502,7 @@
   }
 
   function applyWatchlistGrid() {
+    if (!watchlistElement) return;
     var css = watchlistGridCss();
     el.watchlist.style.setProperty("--wl-cols", css);
     var rows = el.body.querySelectorAll(".wl-row, .wl-cols");
@@ -508,6 +513,7 @@
   }
 
   function placeWatchlistResizers() {
+    if (!watchlistElement) return;
     if (wlResizers.length === 0) return;
     var header = document.querySelector(".wl-cols");
     if (!header) return;
@@ -539,45 +545,48 @@
   }
 
   function refreshWatchlistResizers() {
+    if (!watchlistElement) return;
     createWatchlistResizers();
     applyWatchlistGrid();
   }
 
   // Drag a watchlist column resizer
-  el.body.addEventListener("mousedown", function (evt) {
-    var r = evt.target.closest(".wl-resizer");
-    if (!r) return;
-    var col = Number(r.dataset.col);
-    var keys = ["last", "close", "volume", "pct"];
-    var key = keys[col];
-    var rect = el.body.getBoundingClientRect();
-    var startX = evt.clientX - rect.left;
-    var startWidth = wlColWidths[key];
-    var dragging = true;
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
+  if (watchlistElement) {
+    el.body.addEventListener("mousedown", function (evt) {
+      var r = evt.target.closest(".wl-resizer");
+      if (!r) return;
+      var col = Number(r.dataset.col);
+      var keys = ["last", "close", "volume", "pct"];
+      var key = keys[col];
+      var rect = el.body.getBoundingClientRect();
+      var startX = evt.clientX - rect.left;
+      var startWidth = wlColWidths[key];
+      var dragging = true;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
 
-    function onMove(e) {
-      if (!dragging) return;
-      var dx = (e.clientX - rect.left) - startX;
-      var next = clamp(startWidth + dx, 40, 200);
-      wlColWidths[key] = next;
-      applyWatchlistGrid();
-    }
+      function onMove(e) {
+        if (!dragging) return;
+        var dx = (e.clientX - rect.left) - startX;
+        var next = clamp(startWidth + dx, 40, 200);
+        wlColWidths[key] = next;
+        applyWatchlistGrid();
+      }
 
-    function onUp() {
-      if (!dragging) return;
-      dragging = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-    }
+      function onUp() {
+        if (!dragging) return;
+        dragging = false;
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+      }
 
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-    evt.preventDefault();
-  });
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+      evt.preventDefault();
+    });
+  }
 
   /* ------------------------------------------------------------- pulse */
   function renderPulse() {
@@ -616,6 +625,7 @@
 
   /* ------------------------------------------------------------- loading */
   function renderSkeleton() {
+    if (!watchlistElement) return;
     var rows = "";
     for (var i = 0; i < 14; i += 1) {
       rows +=
@@ -654,8 +664,10 @@
         el.sync.classList.add("is-error");
         el.sync.textContent = "خطا در دریافت داده";
         showChartState("error");
-        el.empty.hidden = false;
-        el.empty.textContent = "داده‌ای دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+        if (el.empty) {
+          el.empty.hidden = false;
+          el.empty.textContent = "داده‌ای دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+        }
       })
       .then(function () {
         el.refresh.classList.remove("is-spinning");
@@ -742,52 +754,56 @@
      Watchlist column sorting
      ============================================================================ */
 
-  function openWatchlist() {
-    el.watchlist.classList.add("is-open");
-    el.scrim.hidden = false;
-    window.requestAnimationFrame(function () { el.scrim.classList.add("is-open"); });
-  }
-  function closeWatchlist() {
-    el.watchlist.classList.remove("is-open");
-    el.scrim.classList.remove("is-open");
-    window.setTimeout(function () {
-      if (!el.watchlist.classList.contains("is-open")) el.scrim.hidden = true;
-    }, 220);
-  }
+  if (watchlistElement) {
+    function openWatchlist() {
+      el.watchlist.classList.add("is-open");
+      el.scrim.hidden = false;
+      window.requestAnimationFrame(function () { el.scrim.classList.add("is-open"); });
+    }
+    function closeWatchlist() {
+      el.watchlist.classList.remove("is-open");
+      el.scrim.classList.remove("is-open");
+      window.setTimeout(function () {
+        if (!el.watchlist.classList.contains("is-open")) el.scrim.hidden = true;
+      }, 220);
+    }
 
-  el.wlToggle.addEventListener("click", openWatchlist);
-  el.wlClose.addEventListener("click", closeWatchlist);
-  el.scrim.addEventListener("click", closeWatchlist);
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape") closeWatchlist();
-  });
+    el.wlToggle.addEventListener("click", openWatchlist);
+    el.wlClose.addEventListener("click", closeWatchlist);
+    el.scrim.addEventListener("click", closeWatchlist);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeWatchlist();
+    });
+  }
 
   /* ============================================================================
      Watchlist column sorting
      ============================================================================ */
-  var sortCols = document.querySelectorAll(".sort-col");
-  var sortState = {}; // column -> "asc" | "desc"
+  if (watchlistElement) {
+    var sortCols = document.querySelectorAll(".sort-col");
+    var sortState = {}; // column -> "asc" | "desc"
 
-  sortCols.forEach(function (col) {
-    col.addEventListener("click", function () {
-      var key = col.dataset.sort;
-      var dir = sortState[key] === "asc" ? "desc" : "asc";
-      sortState = {}; // clear others
-      sortState[key] = dir;
+    sortCols.forEach(function (col) {
+      col.addEventListener("click", function () {
+        var key = col.dataset.sort;
+        var dir = sortState[key] === "asc" ? "desc" : "asc";
+        sortState = {}; // clear others
+        sortState[key] = dir;
 
-      // Update arrows
-      sortCols.forEach(function (c) {
-        var arrow = c.querySelector(".sort-arrow");
-        if (c.dataset.sort === key) {
-          arrow.className = "sort-arrow " + (dir === "asc" ? "asc" : "desc");
-        } else {
-          arrow.className = "sort-arrow";
-        }
+        // Update arrows
+        sortCols.forEach(function (c) {
+          var arrow = c.querySelector(".sort-arrow");
+          if (c.dataset.sort === key) {
+            arrow.className = "sort-arrow " + (dir === "asc" ? "asc" : "desc");
+          } else {
+            arrow.className = "sort-arrow";
+          }
+        });
+
+        applyWatchlistSort(key, dir);
       });
-
-      applyWatchlistSort(key, dir);
     });
-  });
+  }
 
   function applyWatchlistSort(key, dir) {
     if (!state.data) return;
