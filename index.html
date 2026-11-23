@@ -114,36 +114,6 @@
     <section class="pulse" id="pulse" aria-label="نبض بازار"></section>
   </main>
 
-  <aside class="watchlist" id="watchlist" aria-label="واچ‌لیست بازار">
-    <div class="wl-head">
-      <h2>واچ‌لیست</h2>
-      <span class="wl-count" id="wlCount">—</span>
-      <button type="button" class="icon-btn sm wl-close" id="wlClose" aria-label="بستن واچ‌لیست" title="بستن">
-        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-          <path d="M4 4l8 8M12 4l-8 8"/>
-        </svg>
-      </button>
-    </div>
-
-    <label class="wl-search">
-      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-        <circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/>
-      </svg>
-      <input id="search" type="search" placeholder="جستجوی نماد یا نام شرکت…" autocomplete="off" spellcheck="false" aria-label="جستجوی نماد">
-    </label>
-
-    <div class="wl-cols sortable-cols" aria-hidden="true">
-      <span class="sort-col" data-sort="symbol">نماد <span class="sort-arrow" aria-hidden="true"></span></span>
-      <span class="sort-col" data-sort="last">آخرین معاملة <span class="sort-arrow" aria-hidden="true"></span></span>
-      <span class="sort-col" data-sort="close">قیمت پایانی <span class="sort-arrow" aria-hidden="true"></span></span>
-      <span class="sort-col" data-sort="volume">حجم <span class="sort-arrow" aria-hidden="true"></span></span>
-      <span class="sort-col" data-sort="change">تغییر % <span class="sort-arrow" aria-hidden="true"></span></span>
-    </div>
-
-    <div class="wl-body" id="wlBody"></div>
-    <p class="wl-empty" id="wlEmpty" hidden>نمادی با این جستجو پیدا نشد.</p>
-  </aside>
-
   <div class="scrim" id="scrim" hidden></div>
 </div>
 
