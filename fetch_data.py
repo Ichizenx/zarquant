@@ -51,8 +51,8 @@ import urllib.request
 # تنظیم منطقه زمانی تهران (+03:30)
 TEHRAN_TZ = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
 
-# خواندن کلید API (از محیط گیت‌هاب یا مقدار پیش‌فرض برای تست)
-API_KEY = os.environ.get("BRS_API_KEY", "YOUR_BRSAPI_KEY_HERE")
+# خواندن کلید API از متغیر محیطی (اجباری — مقدار پیش‌فرض ندارد)
+API_KEY = os.environ["BRS_API_KEY"]
 BASE_URL = "https://api.brsapi.ir/Market/GetMarketWatch"
 
 

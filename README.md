@@ -4,11 +4,10 @@ Static market dashboard for the Tehran Stock Exchange (TSETMC): a TradingView-st
 dark interface with a smooth candlestick chart in the centre and the watchlist on the
 right. No backend, no bundler — plain HTML, CSS and JavaScript served by GitHub Pages.
 
-- **Live site:** https://ichizenx.github.io/zarquant/
-- **Access password:** `e19m_1iLL` (the page itself is encrypted with StatiCrypt)
-- **Data:** `data.json`, refreshed by a scheduled GitHub Action from
-  `https://api.brsapi.ir/Market/GetMarketWatch` (Bearer auth). Output schema:
-  `{"last_updated", "total_symbols", "symbols": [{symbol, close, volume, value,
+- **Live site:** https://ichizenx.github.io/zarquant/ (public, no password)
+- **Data:** `data.json`, refreshed daily by a scheduled GitHub Action from
+  `https://api.brsapi.ir/Market/GetMarketWatch` (Bearer auth via `BRS_API_KEY`).
+  Output schema: `{"last_updated", "total_symbols", "symbols": [{symbol, close, volume, value,
   real_buy, real_sell, money_flow, is_halted}]}`.
 
 ## Layout
