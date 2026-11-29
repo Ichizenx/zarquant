@@ -11,6 +11,10 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
 <link rel="stylesheet" href="style.css">
+<!-- TradingView Lightweight Charts (charting engine) -->
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<!-- Lightweight Charts drawing plugin (trend line, fibonacci, etc.) -->
+<script src="https://unpkg.com/lightweight-charts-drawing@1.1.0/dist/index.iife.js"></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -23,9 +27,9 @@
     </div>
 
     <div class="tf-tabs" role="group" aria-label="بازه زمانی نمودار">
-      <button type="button" class="tf is-active" data-tf="1D" aria-pressed="true">روزانه</button>
-      <button type="button" class="tf" data-tf="1W" aria-pressed="false">هفتگی</button>
-      <button type="button" class="tf" data-tf="1M" aria-pressed="false">ماهانه</button>
+      <button type="button" class="tf is-active" data-tf="1D" aria-pressed="true">1D</button>
+      <button type="button" class="tf" data-tf="1W" aria-pressed="false">1W</button>
+      <button type="button" class="tf" data-tf="1M" aria-pressed="false">1M</button>
     </div>
 
     <div class="top-end">
@@ -44,7 +48,8 @@
   </header>
 
   <main class="stage">
-    <section class="chart" id="chartPanel" aria-label="نمودار نماد انتخاب‌شده">
+    <section class="chart" id="chartPanel" aria-label="نمودار نماد انتخاب شده">
+      <!-- Chart header: symbol + quote -->
       <div class="chart-head">
         <div class="chart-title">
           <div class="ct-line">
@@ -59,6 +64,54 @@
         </div>
       </div>
 
+      <!-- Chart body: left drawing toolbar | chart canvas | right OHLC info panel -->
+      <div class="chart-body">
+        <!-- Left toolbar: drawing tools (lightweight-charts-drawing) -->
+        <div class="chart-toolbar" id="chartToolbar">
+          <div class="tb-group" title="ابزارهای رسم">
+            <button type="button" class="tb-btn tb-active" data-tool="pan" title="ناوبری (پان)">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 1 1.6 3.7"/><path d="M3 2.8v3.6h3.6"/></svg>
+            </button>
+            <button type="button" class="tb-btn" data-tool="trend" title="خط روند (Trend Line)">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8"/></svg>
+            </button>
+            <button type="button" class="tb-btn" data-tool="fib" title="فسبوناسی (Fibonacci)">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4L8 12M8 4L12 12M4 12L8 8"/></svg>
+            </button>
+            <button type="button" class="tb-btn" data-tool="horizontal" title="خط افقی">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8h12"/></svg>
+            </button>
+            <button type="button" class="tb-btn" data-tool="vertical" title="خط عمودی">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2v12"/></svg>
+            </button>
+            <button type="button" class="tb-btn" data-tool="clear" title="پاک‌سازی رسم‌ها" style="color:#ef4444">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Chart canvas (ltr so Lightweight Charts renders correctly) -->
+        <div class="chart-surface" dir="ltr">
+          <div id="chartContainer" style="height:100%; width:100%"></div>
+        </div>
+
+        <!-- Right OHLC info panel -->
+        <div class="chart-ohcl-panel" id="chartOhclPanel" hidden>
+          <div class="ohcl-head">
+            <h3 id="ohclSymbol">—</h3>
+            <span id="ohclTime">—</span>
+          </div>
+          <div class="ohcl-grid">
+            <div class="ohcl-row"><span>Open</span><b id="ohclO">—</b></div>
+            <div class="ohcl-row"><span>High</span><b id="ohclH">—</b></div>
+            <div class="ohcl-row"><span>Low</span><b id="ohclL">—</b></div>
+            <div class="ohcl-row"><span>Close</span><b id="ohclC">—</b></div>
+            <div class="ohcl-row"><span>Change</span><b id="ohclChg">—</b></div>
+            <div class="ohcl-row"><span>Volume</span><b id="ohclVol">—</b></div>
+          </div>
+        </div>
+      </div>
+
       <div class="chart-bar">
         <div class="legend" id="cLegend" aria-live="off">
           <span class="lg"><i>O</i><b id="lgO">—</b></span>
@@ -68,25 +121,6 @@
           <span class="lg lg-chg" id="lgChg">—</span>
         </div>
         <div class="chart-tools">
-          <div class="seg" role="group" aria-label="نوع نمودار">
-            <button type="button" class="seg-btn is-active" data-mode="candles" aria-pressed="true" title="شمعی" aria-label="نمودار شمعی">
-              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                <path d="M4.5 2.2v2.4M4.5 11.4v2.4M11.5 2.2v3.4M11.5 10.4v3.4"/>
-                <rect x="3" y="4.6" width="3" height="6.8" rx=".5"/><rect x="10" y="5.6" width="3" height="4.8" rx=".5"/>
-              </svg>
-            </button>
-            <button type="button" class="seg-btn" data-mode="line" aria-pressed="false" title="خطی" aria-label="نمودار خطی">
-              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-                <path d="M2 11.6l3.6-4 3 2.4L14 4.4"/>
-              </svg>
-            </button>
-            <button type="button" class="seg-btn" data-mode="area" aria-pressed="false" title="سطحی" aria-label="نمودار سطحی">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M2 11.6l3.6-4 3 2.4L14 4.4V13H2z" fill="currentColor" opacity=".22"/>
-                <path d="M2 11.6l3.6-4 3 2.4L14 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-              </svg>
-            </button>
-          </div>
           <button type="button" class="icon-btn sm" id="resetView" title="بازنشانی نما" aria-label="بازنشانی نما">
             <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 8a5 5 0 1 1 1.6 3.7"/><path d="M3 2.8v3.6h3.6"/>
@@ -100,12 +134,9 @@
         </div>
       </div>
 
-      <div class="chart-canvas" id="chartCanvas">
-        <canvas id="candles" role="img" aria-label="نمودار قیمت شمعی"></canvas>
-        <div class="chart-state" id="chartState" hidden>
-          <span class="cs-title" id="chartStateTitle"></span>
-          <span class="cs-sub" id="chartStateSub"></span>
-        </div>
+      <div class="chart-state" id="chartState" hidden>
+        <span class="cs-title" id="chartStateTitle"></span>
+        <span class="cs-sub" id="chartStateSub"></span>
       </div>
 
       <div class="chart-stats" id="cStats"></div>
@@ -147,7 +178,6 @@
   <div class="scrim" id="scrim" hidden></div>
 </div>
 
-<script src="chart.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@ the known constraints.
 تاریک و تختِ سبک تریدینگ‌ویو است: نمودار شمعی روان در مرکز و واچ‌لیست در سمت راست. اسکریپت
 پایتون داده‌ها را از API رسمی TSETMC می‌گیرد و در `data.json` می‌نویسد؛ فرانت‌اند همان فایل را
 می‌خواند و کندل‌های روزانه را یا از داده‌های همراهِ فایل و یا به‌صورت درخواستی از CDN می‌گیرد.
-میزبانی روی GitHub Pages است و صفحه با StatiCrypt رمزدار می‌شود (رمز پیش‌فرض: `e19m_1iLL`).
+میزبانی روی GitHub Pages است و صفحه عمومی است (بدون رمز عبور / بدون StatiCrypt).
 
 ---
 
@@ -23,11 +23,11 @@ the known constraints.
 | Live site | https://ichizenx.github.io/zarquant/ |
 | Repository | local clone of `https://github.com/esmaillbeya/bayat.git` (GitHub redirects it to the renamed `Ichizenx/zarquant`, default branch `main`) |
 | Stack | Python 3 standard library (scraper), vanilla HTML/CSS/JS (frontend), GitHub Pages + GitHub Actions |
-| Build step | GitHub Actions only: `fetch_data.py` → `data.json`, then StatiCrypt → `index.html` |
+| Build step | GitHub Actions only: `fetch_data.py` → `data.json`, then GitHub Pages serves the repo root (public) |
 | Data source | BrsApi (`https://api.brsapi.ir/Market/GetMarketWatch`, Bearer auth) for market watch;
   TSETMC CDN only for on-demand per-symbol history in the browser |
 | Language / direction | Persian (fa), RTL, dark theme, flat design (no gradients, no 3D) |
-| Site password | `e19m_1iLL` (public fallback in the workflow; a `STATICRYPT_PASSWORD` secret overrides it) |
+| Site access | Public (no password, no StatiCrypt encryption) |
 
 The dashboard opens on the most liquid stock and shows five instrument groups —
 **Stocks (سهام)**, **Funds (صندوق‌ها)**, **Gold Funds (صندوق‌های طلا)**, **Options (اختیار معامله)**
@@ -38,23 +38,23 @@ and **Other (سایر اوراق)** — in a collapsible right-hand watchlist.
 ## 2. Architecture
 
 ```
-TSETMC JSON APIs
-   ├─ /api/ClosingPrice/GetMarketWatch              → every instrument, intraday snapshot
-   └─ /api/ClosingPrice/GetClosingPriceDailyList    → daily OHLCV per insCode (CORS: *)
+BrsApi JSON APIs
+   ├─ /Market/GetMarketWatch              → every instrument, intraday snapshot
+   └─ /Market/GetCandlestick?insCode=…    → daily OHLC history per insCode
                     │
                     ▼
-fetch_data.py ──► data.json (market watch + back-adjusted seed candles)
+fetch_data.py ──► data.json (market watch + per-symbol candlestick history)
                     │
                     ▼
-GitHub Pages serves the repo root
+GitHub Pages serves the repo root (public)
                     │
                     ▼
-index.src.html ──(StatiCrypt in CI)──► index.html (password gate)
-   + style.css + chart.js + script.js
+index.html ──(plain, not encrypted)──► browser
+   + style.css + script.js  (Lightweight Charts + drawing plugin from CDN)
                     │
                     ▼
-browser: fetch("data.json") → render watchlist/pulse → chart paints seeds,
-         and fetches history for any other symbol straight from TSETMC
+browser: fetch("data.json") → render watchlist/pulse → Lightweight Charts paints
+         Iranian Bourse candlesticks from per-symbol history in data.json
 ```
 
 No backend, no database, no bundler, no npm runtime dependency. Everything is static files
@@ -66,24 +66,17 @@ Standard library only (`urllib`, `json`) — CI needs no `pip install`.
 
 * **Market watch:** `GET https://api.brsapi.ir/Market/GetMarketWatch` with
   `Authorization: Bearer <API_KEY>` header. The API key is read from the
-  `BRS_API_KEY` environment variable, with a hardcoded fallback placeholder
-  for local manual testing.
-* **No history seeds:** BrsApi does not provide historical daily candles,
-  insCodes, or per-symbol classification, so `data.json` contains current
-  market watch data only. The chart shows no seeded history; on-demand
-  TSETMC history fetch is unavailable because `insCode` (`k`) is not part of
-  the BrsApi response.
+  `BRS_API_KEY` environment variable (required — no fallback placeholder).
+* **Candlestick history:** `GET https://api.brsapi.ir/Market/GetCandlestick?insCode=…&period=1D`
+  is fetched per symbol and stored under each symbol's `history[]` as
+  `{time: "YYYY-MM-DD", open, high, low, close}`. BrsApi rate limits are handled
+  per-symbol (failed symbols are skipped with empty history).
 * **No geo-blocking workaround needed:** BrsApi is the data source instead of
   TSETMC CDN, so proxy discovery and transport selection are not required.
 * **No classification:** all symbols land in a single "بازار" (market) group.
   The old group-based classification (options, funds, gold funds, other) is
   not applicable because BrsApi does not supply flow/sector codes.
 capital increase appears as a cliff (e.g. فولاد drops −26 % on 2026-08-01). Every row carries
-`priceYesterday`, the previous close restated in today's price basis; `build_bars()` walks the
-rows newest→oldest and multiplies an accumulated factor (`priceYesterday / real previous close`)
-into older OHLC values (and divides volume by it). The newest price is untouched, so the series
-is continuous and matches today's quotes.
-
 ### 2.2 `data.json` schema
 
 ```json
@@ -142,39 +135,31 @@ Flat by rule: 1 px hairlines, solid fills, no gradients, no drop shadows (only t
 drawer has one). Layout is a CSS grid with areas `"topbar topbar" / "watchlist stage"`; the
 watchlist is the first column, which puts it on the **right** in RTL.
 
-**`chart.js`** — dependency-free canvas renderer (`window.ZChart.mount(canvas, { onHover, onLeave })`).
+**`chart.js`** — superseded. The chart engine is now **TradingView Lightweight Charts**
+(loaded from CDN in `index.src.html`) plus the `lightweight-charts-drawing` plugin.
+The old `window.ZChart` custom canvas renderer is no longer used.
 
-| Method | Effect |
+Lightweight Charts is initialized in `script.js` with a dark theme matching the
+Zarquant design system (`#131722` background, `#2a2e39` grid, `#089981` up /
+`#ef4444` down candles). Per-symbol OHLC history (`history[]` in `data.json`,
+`YYYY-MM-DD` timestamps) is mapped directly to a candlestick series. The crosshair
+feeds the right-hand OHLC info panel.
+
+| Feature | Implementation |
 | --- | --- |
-| `setSeries(bars, {animate})` | New candles (`{t: Date, o,h,l,c,v}` ascending); triggers the draw-in animation |
-| `setMode("candles" \| "line" \| "area")` | Chart type, flat colours only |
-| `setWatermark(text)` | Faint symbol watermark in the middle of the plot |
-| `setLivePrice(price)` | Blue dashed "current price" line when the live quote differs from the last daily close |
-| `resetView(animate)` | Back to the default zoom |
-| `resize()` / `destroy()` | Manual layout sync / teardown |
-
-Rendering details worth knowing:
-
-* Price scale on the right, time scale at the bottom, volume in the lower ~22 % of the plot.
-* Zoom, pan and price-range changes are **damped** (lerped toward a target every frame), which
-  is what makes wheel/drag feel smooth instead of jumpy; the entrance reveal is a left→right
-  clip eased with `easeOutCubic` (skipped under `prefers-reduced-motion`).
-* Crosshair with dashed axes, price badge and Persian date badge; the OHLC legend in
-  `script.js` follows the hovered candle.
-* Canvas is absolutely positioned inside `.chart-canvas` and sized from a `ResizeObserver`
-  (`devicePixelRatio` capped at 2.5). Never set its CSS height from JS or the grid row grows.
+| Dark theme | `layout.background = #131722`, grid `#2a2e39` |
+| Candlesticks | `upColor #089981`, `downColor #ef4444` |
+| Timeframes | 1D / 1W / 1M buttons aggregate daily bars client-side |
+| Drawing tools | Left toolbar (Pan, Trend Line, Fibonacci, Horizontal, Vertical, Clear) via `lightweight-charts-drawing` |
+| OHLC panel | Right panel + crosshair subscription shows Open/High/Low/Close/Change/Volume |
+| Zoom/pan | Native Lightweight Charts wheel + drag; `fitContent()` on reset |
 
 **`script.js`** — one IIFE:
 
 * `load()` fetches `data.json?v=<ts>` with `cache: "no-store"`.
-* `selectRow(cat, index)` paints the seeded `h` candles immediately, then calls `loadHistory()`
-  and repaints when the fuller series arrives (guarded by a sequence token).
-* `loadHistory(item)` → `GetClosingPriceDailyList/{k}/300`, back-adjusted in `barsFromApi`,
-  cached in memory and `sessionStorage` (`zq:h:<insCode>`), 9 s abort timeout. Because
-  `cdn.tsetmc.com` answers `Access-Control-Allow-Origin: *`, this works for **every** symbol,
-  not just the seeded ones. On failure the chart shows the "no history" state and the stats
-  stay valid.
-* `aggregate(bars, tf)` rolls daily candles into weekly (Monday-based) or monthly buckets.
+* `selectRow(cat, index)` renders the symbol detail and plots its `history[]` on the
+  Lightweight Charts candlestick series (guarded by a sequence token).
+* Timeframe buttons (1D/1W/1M) aggregate daily bars into weekly/monthly candles.
 * `renderWatchlist()` — collapsible groups (`state.collapsed`), search filter (`state.query`,
   debounced 110 ms), pagination at 80 rows (`state.limits`), `نمایش بیشتر` button.
 * `renderPulse()` — instrument count, total traded value (همت), best gainer, highest turnover.
@@ -189,15 +174,15 @@ Rendering details worth knowing:
 
 | Path | Role |
 | --- | --- |
-| `index.src.html` | **Plain** page template — the only markup file you edit |
-| `index.html` | Encrypted build artifact generated by StatiCrypt (never edit by hand) |
+| `index.src.html` | Plain page template — the only markup file you edit |
+| `index.html` | Plain page served by GitHub Pages (copy of `index.src.html`, not encrypted) |
 | `style.css` | Flat dark theme + responsive layout |
-| `chart.js` | Canvas candlestick engine |
-| `script.js` | Data loading, watchlist, search, selection, history cache |
-| `data.json` | Generated dataset (~480 KB): market watch + seed history |
-| `fetch_data.py` | Scraper: TSETMC → classified `data.json` |
-| `.staticrypt.json` | StatiCrypt salt config — keeps local and CI ciphertext deterministic |
-| `.github/workflows/update.yml` | Scheduled refresh, encryption, commit |
+| `chart.js` | Superseded by Lightweight Charts (no longer referenced by the page) |
+| `script.js` | Data loading, watchlist, Lightweight Charts init, timeframe aggregation, drawing toolbar, OHLC panel |
+| `data.json` | Generated dataset: market watch + per-symbol candlestick history |
+| `fetch_data.py` | Scraper: BrsApi market watch + per-symbol daily OHLC history → `data.json` |
+| `.staticrypt.json` | StatiCrypt salt config (no longer used; site is public) |
+| `.github/workflows/update.yml` | Scheduled refresh + commit |
 | `PROJECT_NOTES.md` | This document |
 | `README.md` | Short public description |
 
@@ -213,50 +198,24 @@ URLs: site → `https://ichizenx.github.io/zarquant/`, data → `…/data.json`.
 
 * Triggers: `schedule` cron `"30 14 * * *"` (14:30 UTC = **18:00 Tehran**) and
   `workflow_dispatch`.
-* Permissions `contents: write`; concurrency group `update-market-data`; `timeout-minutes: 30`.
-* Steps: checkout → Python 3.11 → `timeout 900 python fetch_data.py -o data.json` → Node 20
-  → `npm install -g staticrypt@3` → encrypt → commit `data.json` + `index.html` → fail the
-  job if the fetch step failed (encryption still runs).
-* Secrets: required `BRS_API_KEY` (Bearer token for api.brsapi.ir) and optional
-  `STATICRYPT_PASSWORD` (overrides the built-in password).
-* Typical duration: ~1–2 min (market watch ~10 s, encryption ~20 s). No proxy discovery and
-  no history seeds, so runs are fast and deterministic.
+* Permissions `contents: write`; concurrency group `update-market-data`; `timeout-minutes: 60`.
+* Steps: checkout → Python 3.11 → `timeout 3000 python fetch_data.py -o data.json` →
+  commit `data.json` → fail the job if the fetch step failed.
+* Secrets: required `BRS_API_KEY` (Bearer token for api.brsapi.ir). No
+  `STATICRYPT_PASSWORD` — the site is public and not encrypted.
+* Typical duration: ~2–8 min (market watch ~10 s, per-symbol candlestick history). No
+  proxy discovery and no history seeds fetched at runtime.
+  history seeds, so runs are fast and deterministic.
 
-### 4.1 Password protection (StatiCrypt)
+### 4.1 Public site (no encryption)
 
-1. CI copies `index.src.html` to `index.html`.
-2. `staticrypt index.html -p "$STATICRYPT_PASSWORD" -d .staticrypt-build` produces the
-   self-contained encrypted page (crypto bundle inlined).
-3. The result replaces `index.html`, is sanity-checked (`grep -qi staticrypt`, and the plain
-   watchlist marker must be gone) and committed, so Pages always serves the locked version.
-4. **Edit `index.src.html`, never the generated `index.html`** — the next CI run overwrites it.
+`index.html` is a plain copy of `index.src.html` and is served directly by GitHub
+Pages. There is no StatiCrypt password gate and no `.staticrypt` build step, so
+the site is publicly accessible. Edit `index.src.html` (the source of truth) and
+copy it to `index.html`; CI does not regenerate `index.html` anymore.
 
-The password used when the secret is absent is `e19m_1iLL`, set in the workflow as
-`${{ secrets.STATICRYPT_PASSWORD || 'e19m_1iLL' }}`. It is a **public** password by design:
-client-side encryption only keeps casual visitors out. `.staticrypt.json` (the salt) is
-committed so repeated encryptions are byte-stable and CI does not produce a commit every run.
-
-Local encryption, for a manual build:
-
-```powershell
-npm install -g staticrypt@3
-copy index.src.html index.html
-staticrypt index.html -p "e19m_1iLL" -d .staticrypt-build --short --remember 30 `
-  --template-title "Zarquant | زارکوانت" `
-  --template-instructions "برای دیدن داشبورد، رمز عبور را وارد کنید." `
-  --template-button "ورود" --template-placeholder "رمز عبور" `
-  --template-remember "مرا به خاطر بسپار" --template-error "رمز عبور نادرست است." `
-  --template-color-primary "#089981" --template-color-secondary "#131722"
-copy .staticrypt-build\index.html index.html
-```
-
-Limitations to remember:
-
-* StatiCrypt encrypts the HTML shell only. `style.css`, `chart.js`, `script.js` and — most
-  importantly — `data.json` stay publicly readable. The password hides the interface, not the data.
-* Anyone with repository write access can push a plain `index.html` and bypass the lock.
-* Round-trip check (proves the ciphertext is valid): `staticrypt index.html --decrypt -p … `
-  must reproduce `index.src.html` byte for byte.
+The data file `data.json`, `style.css`, `chart.js` and `script.js` are all
+publicly readable — the interface is not locked, by design.
 
 ### 4.2 Data source — BrsApi (no geo-blocking workaround needed)
 
@@ -315,8 +274,8 @@ on-demand TSETMC fetch), wheel-zoom and drag the canvas — with zero entries in
 
 ```powershell
 git -C <repo> status
-git -C <repo> add -- index.src.html style.css chart.js script.js data.json
-# index.html only when you re-encrypted it locally; CI rebuilds it anyway
+git -C <repo> add -- index.src.html index.html style.css chart.js script.js data.json
+# index.html is a plain public copy of index.src.html; commit it when changed
 git -C <repo> commit -m "feat: …"
 git -C <repo> push origin main
 ```
@@ -342,19 +301,21 @@ git -C <repo> push origin main
 
 ### 5.5 Changing the scraper
 
-* Endpoint and parameters live at the top of `fetch_data.py`; parsing in `fetch_market_data()`
-  and `save_to_json()`.
+* Endpoint and parameters live at the top of `fetch_data.py`; market-watch parsing in
+  `fetch_market_data()` and per-symbol candlestick history in `fetch_candlestick_history()`,
+  assembled in `build_data()` and written by `save_to_json()`.
 * `fetch_data.py` uses only the standard library (`urllib`, `json`) — CI needs no `pip install`.
-  The BrsApi key is read from `BRS_API_KEY` with a hardcoded fallback placeholder for local
-  manual testing.
+  The BrsApi key is read from `BRS_API_KEY` (required — no fallback placeholder).
+* History is fetched per symbol from `GET /Market/GetCandlestick?insCode=…&period=1D` with a
+  small inter-request delay to stay rate-limit friendly. Failed symbols are skipped with empty
+  history so one bad symbol does not abort the run.
 * If you add or rename JSON fields, update the matching rendering code in `script.js` **and**
   section 2.2 of this file.
-* Keep `data.json` deterministic in structure; the frontend assumes a single `symbols[]` list.
-  The old categorized output is no longer produced.
-* Fields unavailable from BrsApi (`n`, `ch`, `t`, `i`, `k`, `h`) are normalized to defaults in
-  `script.js` at load time.
-* Networking lives in `urllib.request` with a 15 s timeout and Bearer auth. There is no proxy
-  selection, no transport choice, no gzip handling, and no `--auto-proxy`/`--insecure` flags.
+* Keep `data.json` deterministic in structure; the frontend assumes a single `symbols[]` list
+  with each symbol carrying `symbol, name, close, change, volume, value, real_buy, real_sell,
+  money_flow, is_halted, insCode, history[]`.
+* Networking lives in `urllib.request` with Bearer auth. There is no proxy selection, no
+  transport choice, no gzip handling, and no `--auto-proxy`/`--insecure` flags.
 
 ### 5.6 Constraints and gotchas
 
@@ -378,4 +339,4 @@ git -C <repo> push origin main
 5. Commit only the intended paths; push to `main`; verify the Pages URL after ~1 minute.
 6. If the daily refresh matters, check the last Actions run: the fetch step must complete and
    the bot commit must move `data.json`'s `last_updated` timestamp forward. Also check
-   `BRS_API_KEY` and `STATICRYPT_PASSWORD`.
+   `BRS_API_KEY`.

@@ -176,6 +176,7 @@ svg { display: block; }
 /* ---------------------------------------------------------------- chart */
 .chart {
   min-height: 0;
+  position: relative;
   display:grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   background: var(--bg);
@@ -470,12 +471,125 @@ svg {
   max-height: 100%;
 }
 
-/* اگر آن ذره‌بین مربوط به واچ‌لیست است، کلاً مخفی شود */
-.wl-search svg, .wl-toggle, .loader { 
-  display: none !important; 
+/* ============================================================================
+   TradingView Lightweight Charts integration
+   - Chart body: left drawing toolbar | chart surface | right OHLC panel
+   - Dark theme to match the Zarquant design system
+   ========================================================================== */
+
+/* Chart body grid (desktop) */
+.chart-body {
+  display: grid;
+  grid-template-columns: 56px 1fr 250px;
+  grid-template-rows: 1fr;
+  gap: 0;
+  min-height: 0;
+  align-items: stretch;
 }
 
-/* نابودی کامل و قطعی کادر جستجو و آیکون غول‌پیکر */
-.wl-search, .wl-toggle, .search-box, .chart-state {
-  display: none !important;
+/* Left drawing toolbar (lightweight-charts-drawing) */
+.chart-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  min-width: 56px;
+  z-index: 5;
 }
+
+.tb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tb-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--panel-2);
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.tb-btn svg { width: 18px; height: 18px; }
+.tb-btn:hover { background: var(--hover); color: var(--text); border-color: var(--line); }
+.tb-btn.tb-active { background: var(--blue); color: #fff; border-color: var(--blue); }
+.tb-btn.tb-active svg { color: #fff; }
+
+/* Chart surface (ltr so Lightweight Charts renders correctly despite RTL page) */
+.chart-surface {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+  direction: ltr;
+}
+
+/* Right OHLC info panel */
+.chart-ohcl-panel {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 12px;
+  min-width: 250px;
+  display: flex;
+  flex-direction: column;
+}
+.chart-ohcl-panel[hidden] { display: none !important; }
+.ohcl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.ohcl-head h3 { font-size: 14px; font-weight: 700; margin: 0; color: var(--text); }
+.ohcl-head #ohclTime { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ohcl-grid { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.ohcl-row { display: flex; justify-content: space-between; gap: 8px; }
+.ohcl-row span { color: var(--muted); white-space: nowrap; }
+.ohcl-row b { color: var(--text); font-variant-numeric: tabular-nums; direction: ltr; text-align: left; }
+
+/* Responsive: stack chart body on narrow screens */
+@media (max-width: 900px) {
+  .chart-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .chart-toolbar {
+    flex-direction: row;
+    padding: 4px 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    min-width: auto;
+  }
+  .tb-group { flex-direction: row; gap: 6px; width: 100%; justify-content: center; flex-wrap: wrap; }
+  .chart-ohcl-panel {
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding: 8px 12px;
+    min-width: auto;
+  }
+}
+
+/* Make chart-state sit on top of the canvas */
+#chartState {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 20px;
+  background: rgba(19, 23, 42, 0.9);
+  z-index: 20;
+  text-align: center;
+}
+
+/* Ensure watchlist search/toggle are NOT hidden (they were incorrectly hidden before) */
+.wl-search, .wl-toggle { display: flex !important; }
