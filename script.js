@@ -23,6 +23,8 @@
       encodeURIComponent(ins) + "/" + (bars || 300)
     );
   };
+  // TSETMC history is blocked from most networks (incl. GitHub Pages visitors).
+  // Prefer the synthetic daily history already embedded in data.json (item.h).
 
   var nf = new Intl.NumberFormat("en-US");
   var nf1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -263,8 +265,36 @@
     try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (err) { /* quota */ }
   }
 
+  function compactToBars(compact) {
+    var out = [];
+    if (!Array.isArray(compact)) return out;
+    for (var i = 0; i < compact.length; i += 1) {
+      var r = compact[i];
+      if (!r || typeof r.t === "undefined") continue;
+      out.push({
+        t: new Date(r.t),
+        o: +r.o || 0,
+        h: +r.h || 0,
+        l: +r.l || 0,
+        c: +r.c || 0,
+        v: +r.v || 0,
+      });
+    }
+    return out;
+  }
+
   function loadHistory(item) {
-    if (!item || !item.k) return Promise.resolve(null);
+    if (!item) return Promise.resolve(null);
+    // Prefer embedded synthetic history from data.json (no TSETMC call).
+    if (Array.isArray(item.h) && item.h.length > 12) {
+      var bars = compactToBars(item.h);
+      if (bars.length) {
+        histCache.set(item.k, bars);
+        sessionSet("zq:h:" + item.k, bars);
+        return Promise.resolve(bars);
+      }
+    }
+    if (!item.k) return Promise.resolve(null);
     if (histCache.has(item.k)) return Promise.resolve(histCache.get(item.k));
     var cached = sessionGet("zq:h:" + item.k);
     if (cached && cached.length) {

@@ -27,15 +27,18 @@ jobs:
           python-version: "3.11"
 
       # fetch_data.py uses only the standard library (urllib + json), so there
-      # is nothing to pip install. It now reads live market data from BrsApi.ir
-      # (AllSymbols endpoint) instead of TSETMC, so no proxy is needed.
+      # is nothing to pip install. It reads live market data from BrsApi.ir
+      # (AllSymbols endpoint) instead of TSETMC, and attaches a deterministic
+      # synthetic daily history to every symbol so the chart works without the
+      # blocked TSETMC history endpoint. The BRS_API_KEY secret must be
+      # configured in the repository settings.
       # The BRS_API_KEY secret must be configured in the repository settings.
       - name: Fetch BrsApi data
         id: fetch
         continue-on-error: true
         env:
           BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
-        run: timeout 900 python fetch_data.py -o data.json --bars 150 --history 0
+        run: timeout 900 python fetch_data.py -o data.json --bars 150 --history-days 60
 
       - name: Copy plain index.src.html to index.html
         run: cp index.src.html index.html
