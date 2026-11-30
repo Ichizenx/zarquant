@@ -12,6 +12,7 @@
     { key: "goldFunds", label: "صندوق‌های طلا" },
     { key: "options", label: "اختیار معامله" },
     { key: "other", label: "سایر اوراق" },
+    { key: "crypto", label: "ارز دیجیتال" },
   ];
 
   var GROUP_LABEL = {};
@@ -41,6 +42,8 @@
     collapsed: new Set(["other"]),
     limits: {},
     selected: null,
+    market: "stocks", // "stocks" | "crypto"
+    cryptoLoaded: false,
     tf: "1D",
     mode: "candles",
     seq: 0,
@@ -69,6 +72,8 @@
     cName: $("#cName"),
     cPrice: $("#cPrice"),
     cDelta: $("#cDelta"),
+    themeToggle: $("#themeToggle"),
+    marketToggle: $("#marketToggle"),
     lgO: $("#lgO"),
     lgH: $("#lgH"),
     lgL: $("#lgL"),
@@ -555,6 +560,59 @@
     el.chartState.hidden = false;
   }
 
+  /* ------------------------------------------------------------- theme */
+  var STORAGE_KEY = "zq:theme";
+  var DARK = "dark";
+  var LIGHT = "light";
+
+  function systemPrefersDark() {
+    return typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+
+  function readStoredTheme() {
+    try { return localStorage.getItem(STORAGE_KEY); } catch (err) { return null; }
+  }
+
+  function writeStoredTheme(value) {
+    try { localStorage.setItem(STORAGE_KEY, value); } catch (err) { /* quota */ }
+  }
+
+  function applyTheme(theme) {
+    var isLight = theme === LIGHT;
+    document.documentElement.setAttribute("data-theme", isLight ? LIGHT : DARK);
+    if (el.themeToggle) {
+      el.themeToggle.setAttribute("aria-pressed", isLight ? "true" : "false");
+      el.themeToggle.title = isLight ? "تغییر تم (به تیره)" : "تغییر تم (به روشن)";
+    }
+    if (chart) {
+      chart.applyOptions({
+        layout: {
+          background: { type: "solid", color: isLight ? "#f4f5f7" : "#131722" },
+          textColor: isLight ? "#1f2328" : "#d1d4dc",
+        },
+        grid: {
+          vertLines: { color: isLight ? "rgba(196, 199, 204, 0.75)" : "rgba(42, 46, 57, 0.75)" },
+          horzLines: { color: isLight ? "rgba(196, 199, 204, 0.75)" : "rgba(42, 46, 57, 0.75)" },
+        },
+        crosshair: {
+          vertLine: { color: isLight ? "#8a9098" : "#4a4d57" },
+          horzLine: { color: isLight ? "#8a9098" : "#4a4d57" },
+        },
+        leftPriceScale: { borderColor: isLight ? "#c4c7cc" : "#2a2e39" },
+        rightPriceScale: { borderColor: isLight ? "#c4c7cc" : "#2a2e39" },
+        timeScale: { borderColor: isLight ? "#c4c7cc" : "#2a2e39" },
+      });
+    }
+    writeStoredTheme(theme);
+  }
+
+  function resolveInitialTheme() {
+    var stored = readStoredTheme();
+    if (stored === LIGHT || stored === DARK) return stored;
+    return systemPrefersDark() ? DARK : LIGHT;
+  }
+
   /* ------------------------------------------------------------- selection */
   function selectRow(cat, index) {
     var items = (state.data && state.data.categories[cat]) || [];
@@ -661,10 +719,13 @@
 
   function renderWatchlist() {
     if (!state.data) return;
-    var html = CATEGORIES.map(groupHtml).join("");
+    var cats = CATEGORIES.filter(function (cat) {
+      return state.market === "crypto" ? cat.key === "crypto" : cat.key !== "crypto";
+    });
+    var html = cats.map(groupHtml).join("");
     el.body.innerHTML = html || "";
     var shown = 0;
-    CATEGORIES.forEach(function (cat) { shown += filtered(cat).length; });
+    cats.forEach(function (cat) { shown += filtered(cat).length; });
     el.count.textContent = nf.format(shown);
     el.empty.hidden = shown !== 0;
     markSelected();
@@ -706,6 +767,15 @@
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
         renderPulse();
         renderWatchlist();
+        if (state.market === "crypto") {
+          loadCrypto().then(function () {
+            renderWatchlist();
+            var first = (state.data.categories.crypto || [])[0];
+            if (first) selectRow("crypto", 0);
+            else showChartState("empty");
+          });
+          return;
+        }
         var keep = state.selected;
         if (keep && (data.categories[keep.cat] || [])[keep.index]) {
           selectRow(keep.cat, keep.index);
@@ -725,6 +795,52 @@
       .then(function () {
         el.refresh.classList.remove("is-spinning");
       });
+  }
+
+  /* ------------------------------------------------------------- crypto */
+  function loadCrypto() {
+    if (state.cryptoLoaded && state.data.categories.crypto) {
+      return Promise.resolve();
+    }
+    el.refresh.classList.add("is-spinning");
+    return fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        state.cryptoLoaded = true;
+        if (!state.data.categories) state.data.categories = {};
+        state.data.categories.crypto = data.categories.crypto;
+        el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
+      })
+      .catch(function (err) {
+        console.error("crypto fetch failed:", err);
+        showChartState("error");
+        el.empty.hidden = false;
+        el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+      })
+      .then(function () {
+        el.refresh.classList.remove("is-spinning");
+      });
+  }
+
+  function renderPulse() {
+    if (!state.data || !state.data.categories) return;
+    var total = 0;
+    var totalValue = 0;
+    Object.keys(state.data.categories).forEach(function (key) {
+      var items = state.data.categories[key] || [];
+      total += items.length;
+      items.forEach(function (it) { totalValue += it.val || 0; });
+    });
+    var cells = document.querySelectorAll(".pulse-cell");
+    if (cells.length) {
+      cells[0].querySelector("b").textContent = nf.format(total);
+      cells[0].querySelector("small").textContent = "نماد";
+      if (cells[1]) cells[1].querySelector("b").textContent = nf.format(totalValue);
+      if (cells[1]) cells[1].querySelector("small").textContent = "ارزش بازار";
+    }
   }
 
   /* ------------------------------------------------------------- events */
@@ -820,6 +936,32 @@
   });
 
   el.refresh.addEventListener("click", function () { load(); });
+
+  el.themeToggle.addEventListener("click", function () {
+    var current = document.documentElement.getAttribute("data-theme");
+    var next = current === LIGHT ? DARK : LIGHT;
+    applyTheme(next);
+  });
+
+  el.marketToggle.addEventListener("click", function () {
+    var next = state.market === "stocks" ? "crypto" : "stocks";
+    state.market = next;
+    el.marketToggle.setAttribute("aria-pressed", next === "crypto" ? "true" : "false");
+    el.marketToggle.title = next === "crypto" ? "بازار: سهام (ایران)" : "بازار: ارز دیجیتال";
+    renderWatchlist();
+    if (next === "crypto") {
+      loadCrypto().then(function () {
+        renderWatchlist();
+        var first = (state.data.categories.crypto || [])[0];
+        if (first) selectRow("crypto", 0);
+        else showChartState("empty");
+      });
+    } else {
+      var first = (state.data.categories.stocks || [])[0];
+      if (first) selectRow("stocks", 0);
+      else showChartState("empty");
+    }
+  });
 
   el.expand.addEventListener("click", function () {
     if (!document.fullscreenElement) {
@@ -929,6 +1071,7 @@
   /* ------------------------------------------------------------- boot */
   renderSkeleton();
   initChart();
+  applyTheme(resolveInitialTheme());
   load();
 
   // Small debug handle (handy in devtools and for the smoke test).
