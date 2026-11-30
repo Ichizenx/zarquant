@@ -3,9 +3,9 @@
 """
 fetch_crypto.py
 
-Pulls the top 10 cryptocurrencies by market cap from CoinGecko (no API key
-required) together with 90 days of OHLC history per coin and writes
-crypto_data.json in the same schema Zarquant's frontend expects for data.json:
+Pulls the top 10 cryptocurrencies by market cap from CoinGecko together with
+90 days of OHLC history per coin and writes crypto_data.json in the same
+schema Zarquant's frontend expects for data.json:
 
     {
       "updated": "...",
@@ -35,20 +35,27 @@ crypto_data.json in the same schema Zarquant's frontend expects for data.json:
 
 Only the standard library is used, so CI needs no pip install.
 
+The CoinGecko Demo API key is read from the COINGECKO_API_KEY environment
+variable and sent as the `x_cg_demo_api_key` query parameter:
+
+    https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&x_cg_demo_api_key=...
+
 Endpoints used:
-  * https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1
-  * https://api.coingecko.com/api/v3/coins/{id}/ohlc?vs_currency=usd&days=90
+  * https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&x_cg_demo_api_key=KEY
+  * https://api.coingecko.com/api/v3/coins/{id}/ohlc?vs_currency=usd&days=90&x_cg_demo_api_key=KEY
 
 Usage:
     python fetch_crypto.py [-o crypto_data.json]
 
-CoinGecko free tier rate limit: ~30 calls/minute (no key) — we make at most
-11 calls here, with a small pause between OHLC requests to stay polite.
+With a demo API key the rate limit is higher, so all 11 calls succeed
+reliably. Without a key the free tier (~30 calls/minute) may still work but
+is rate-limit prone; the script retries with backoff on 429 responses.
 """
 
 import argparse
 import datetime as dt
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -56,10 +63,33 @@ import urllib.request
 
 TEHRAN_TZ = dt.timezone(dt.timedelta(hours=3, minutes=30))
 
-MARKETS_URL = (
-    "https://api.coingecko.com/api/v3/coins/markets"
-    "?vs_currency=usd&order=market_cap_desc&per_page=10&page=1"
-)
+API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
+
+BASE_URL = "https://api.coingecko.com/api/v3"
+
+
+def api_params():
+    """Return the `x_cg_demo_api_key` query fragment when a key is configured."""
+    return "&x_cg_demo_api_key=" + API_KEY if API_KEY else ""
+
+
+def markets_url():
+    return (
+        BASE_URL
+        + "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1"
+        + api_params()
+    )
+
+
+def ohlc_url(coin_id):
+    return (
+        BASE_URL
+        + "/coins/"
+        + coin_id
+        + "/ohlc?vs_currency=usd&days=90"
+        + api_params()
+    )
+
 
 HEADERS = {
     "User-Agent": (
@@ -137,15 +167,10 @@ def build_history(ohlc):
 
 
 def fetch_top_coins():
-    data = get(MARKETS_URL)
+    data = get(markets_url())
     if not isinstance(data, list):
         raise RuntimeError("unexpected CoinGecko markets payload: %r" % type(data).__name__)
     return data
-
-
-def fetch_history_for_coin(coin_id):
-    ohlc = get(ohlc_url(coin_id))
-    return build_history(ohlc)
 
 
 def main(argv=None):
@@ -164,6 +189,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     started = dt.datetime.now(TEHRAN_TZ)
+
+    if not API_KEY:
+        sys.stderr.write(
+            "warning: COINGECKO_API_KEY is not set; using the unauthenticated "
+            "CoinGecko tier which is more rate-limit prone.\n"
+        )
 
     try:
         coins = fetch_top_coins()
