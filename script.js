@@ -49,6 +49,14 @@
     seq: 0,
     series: [],
     sort: { key: null, dir: "asc" },
+    replay: {
+      active: false,
+      selecting: false,
+      startIndex: 0,
+      playIndex: 0,
+      timer: null,
+      fullBars: null,
+    },
   };
 
   var histCache = new Map();
@@ -89,6 +97,11 @@
     expand: $("#expand"),
     chartCanvas: $("#chartCanvas"),
     wlCols: $(".wl-cols"),
+    replayToggle: $("#replayToggle"),
+    replayControls: $("#replayControls"),
+    replayHint: $("#replayHint"),
+    replayPlay: $("#replayPlay"),
+    replayStop: $("#replayStop"),
   };
 
   /* ---------------------------------------------------------------- utils */
@@ -343,6 +356,28 @@
         l: barData.low,
         c: barData.close,
       });
+
+      // While the user is picking the replay start candle, track the hovered bar
+      // so a single click confirms the starting point.
+      if (state.replay.selecting && state.replay.fullBars) {
+        var idx = state.replay.fullBars.findIndex(function (b) {
+          return b.time === barData.time;
+        });
+        if (idx >= 0 && idx !== state.replay.startIndex) {
+          state.replay.startIndex = idx;
+          el.replayHint.textContent = "شروع: " + barData.time + " (کلیک کنید)";
+          el.replayHint.className = "replay-hint is-warning";
+        }
+      }
+    });
+
+    // Confirm the replay start candle when the user clicks the chart.
+    chart.subscribeClick(function (param) {
+      if (!state.replay.selecting || !state.replay.fullBars) return;
+      if (!param || !param.seriesData) return;
+      var seriesData = param.seriesData[candleSeries ? candleSeries.seriesId() : null];
+      if (!seriesData || !seriesData.barData) return;
+      selectStart();
     });
   }
 
@@ -387,6 +422,10 @@
       candleSeries.setData(lcBars);
     }
 
+    // Keep the full series so the replay tool can reveal it candle by candle.
+    state.replay.fullBars = lcBars;
+    if (state.replay.active) applyReplayBars(state.replay.playIndex);
+
     if (reset && chart) {
       chart.fitContent();
     }
@@ -395,6 +434,88 @@
     var node = document.getElementById("statLastBar");
     var last = rolled[rolled.length - 1];
     if (node) node.textContent = last ? faDay.format(last.t) : "—";
+  }
+
+  /* ------------------------------------------------------------- replay */
+  function replayUI() {
+    var active = state.replay.active;
+    var selecting = state.replay.selecting;
+    if (el.replayToggle) el.replayToggle.setAttribute("aria-pressed", active ? "true" : "false");
+    if (el.replayControls) el.replayControls.hidden = !active;
+    if (el.replayPlay) el.replayPlay.hidden = active && !selecting ? false : true;
+    if (el.replayStop) el.replayStop.hidden = active && !selecting ? true : false;
+    if (el.replayHint) el.replayHint.hidden = !active;
+    if (!active && el.replayHint) {
+      el.replayHint.textContent = "کندل شروع را انتخاب کنید";
+      el.replayHint.className = "replay-hint";
+    }
+  }
+
+  function applyReplayBars(endIndex) {
+    if (!state.replay.fullBars || !candleSeries) return;
+    var len = state.replay.fullBars.length;
+    endIndex = Math.max(0, Math.min(len - 1, endIndex));
+    candleSeries.setData(state.replay.fullBars.slice(0, endIndex + 1));
+    state.replay.playIndex = endIndex;
+    if (chart) chart.fitContent();
+    if (el.replayHint) {
+      var b = state.replay.fullBars[endIndex];
+      el.replayHint.textContent = "نمایش تا " + (b ? b.time : "—");
+      el.replayHint.className = "replay-hint is-ok";
+    }
+  }
+
+  function enterReplay() {
+    if (!state.replay.fullBars || state.replay.fullBars.length === 0) {
+      showChartState("error");
+      el.empty.hidden = false;
+      el.empty.textContent = "داده‌ای برای بازپخش وجود ندارد؛ یک نماد انتخاب کنید.";
+      return;
+    }
+    state.replay.active = true;
+    state.replay.selecting = true;
+    state.replay.startIndex = 0;
+    state.replay.playIndex = 0;
+    applyReplayBars(0);
+    replayUI();
+  }
+
+  function selectStart() {
+    if (!state.replay.selecting) return;
+    state.replay.selecting = false;
+    state.replay.playIndex = state.replay.startIndex;
+    applyReplayBars(state.replay.startIndex);
+    replayUI();
+  }
+
+  function playReplay() {
+    if (!state.replay.active || state.replay.selecting) return;
+    if (state.replay.timer) return;
+    var len = state.replay.fullBars.length;
+    state.replay.timer = window.setInterval(function () {
+      state.replay.playIndex += 1;
+      if (state.replay.playIndex >= len) {
+        stopReplay();
+        return;
+      }
+      applyReplayBars(state.replay.playIndex);
+    }, 500);
+    replayUI();
+  }
+
+  function stopReplay() {
+    if (state.replay.timer) {
+      window.clearInterval(state.replay.timer);
+      state.replay.timer = null;
+    }
+    if (!state.replay.active) return;
+    state.replay.active = false;
+    state.replay.selecting = false;
+    if (candleSeries && state.replay.fullBars) {
+      candleSeries.setData(state.replay.fullBars);
+    }
+    if (chart) chart.fitContent();
+    replayUI();
   }
 
   function renderLegend(bar) {
@@ -962,6 +1083,18 @@
       else showChartState("empty");
     }
   });
+
+  el.replayToggle.addEventListener("click", function () {
+    if (state.replay.active) {
+      stopReplay();
+    } else {
+      enterReplay();
+    }
+  });
+
+  el.replayPlay.addEventListener("click", function () { playReplay(); });
+
+  el.replayStop.addEventListener("click", function () { stopReplay(); });
 
   el.expand.addEventListener("click", function () {
     if (!document.fullscreenElement) {

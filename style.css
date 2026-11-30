@@ -347,6 +347,34 @@ svg { display: block; }
 .seg-btn:hover { color: var(--text); background: var(--hover); }
 .seg-btn.is-active { color: var(--text); background: var(--hover); }
 
+/* chart replay controls */
+.chart-replay {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.replay-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.replay-hint.is-warning { color: var(--blue); }
+.replay-hint.is-ok { color: var(--green); }
+#replayToggle[aria-pressed="true"] {
+  background: var(--blue);
+  color: #ffffff;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+#replayControls[hidden] { display: none; }
+
 /* canvas */
 .chart-canvas {
   position: relative;

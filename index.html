@@ -110,6 +110,26 @@
               <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/>
             </svg>
           </button>
+          <button type="button" class="icon-btn sm" id="replayToggle" title="بازپخش کندل (Replay)" aria-label="بازپخش کندل" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="6 3 10 8 6 13"/>
+              <path d="M2 8h12"/>
+            </svg>
+          </button>
+          <div class="chart-replay" id="replayControls" hidden>
+            <span class="replay-hint" id="replayHint">کندل شروع را انتخاب کنید</span>
+            <button type="button" class="icon-btn sm" id="replayPlay" title="اجرا" aria-label="اجرا">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="5" y="4" width="4" height="8" rx="1"/>
+                <rect x="9" y="4" width="4" height="8" rx="1"/>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn sm" id="replayStop" title="توقف" aria-label="توقف">
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                <rect x="5" y="4" width="6" height="8" rx="1"/>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 
