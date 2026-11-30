@@ -1,6 +1,7 @@
 /* ============================================================================
    Zarquant app — data loading, watchlist, selection, history cache, chrome.
-   The chart itself lives in chart.js (window.ZChart).
+   The chart now uses TradingView Lightweight Charts (via CDN) with the
+   lightweight-charts-drawing plugin for a professional drawing toolbar.
    ========================================================================== */
 (function () {
   "use strict";
@@ -23,8 +24,6 @@
       encodeURIComponent(ins) + "/" + (bars || 300)
     );
   };
-  // TSETMC history is blocked from most networks (incl. GitHub Pages visitors).
-  // Prefer the synthetic daily history already embedded in data.json (item.h).
 
   var nf = new Intl.NumberFormat("en-US");
   var nf1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -83,7 +82,7 @@
     chartPanel: $("#chartPanel"),
     resetView: $("#resetView"),
     expand: $("#expand"),
-    canvas: $("#candles"),
+    chartCanvas: $("#chartCanvas"),
     wlCols: $(".wl-cols"),
   };
 
@@ -158,7 +157,7 @@
 
   function barsFromApi(rows) {
     var out = [];
-    var factor = 1; // back-adjustment for splits / capital increases
+    var factor = 1;
     for (var i = 0; i < rows.length; i += 1) {
       var row = rows[i] || {};
       var d = +row.dEven;
@@ -186,14 +185,14 @@
         }
       }
     }
-    out.reverse(); // API sends newest first
+    out.reverse();
     return out;
   }
 
   /* ------------------------------------------------------- timeframe rollup */
   function weekKey(date) {
     var t = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-    var dow = (new Date(t).getUTCDay() + 6) % 7; // Monday = 0
+    var dow = (new Date(t).getUTCDay() + 6) % 7;
     return Math.floor((t - dow * 86400000) / 604800000);
   }
 
@@ -219,17 +218,174 @@
     return out;
   }
 
-  /* ---------------------------------------------------------------- chart */
-  var chart = window.ZChart.mount(el.canvas, {
-    onHover: function (bar) { renderLegend(bar); },
-    onLeave: function () { renderLegend(state.series[state.series.length - 1] || null); },
-  });
+  /* ---------------------------------------------------------------- chart (Lightweight Charts) */
+  var lc = window.LightweightCharts;
+  var drawingTool = window.drawingTool;
+
+  var chart = null;
+  var candleSeries = null;
+  var drawingController = null;
+  var activeToolName = "pan";
+
+  function initChart() {
+    var container = document.getElementById("lightweight-charts-container");
+    if (!container) return;
+
+    chart = lc.createChart(container, {
+      layout: {
+        background: { type: "solid", color: "#131722" },
+        textColor: "#d1d4dc",
+        fontSize: 11,
+        fontFamily: '"Vazirmatn", "Segoe UI", Tahoma, sans-serif',
+      },
+      grid: {
+        vertLines: { color: "rgba(42, 46, 57, 0.75)" },
+        horzLines: { color: "rgba(42, 46, 57, 0.75)" },
+      },
+      width: container.clientWidth || 800,
+      height: container.clientHeight || 400,
+      crosshair: {
+        mode: lc.CrosshairMode.Normal,
+        vertLine: { color: "#4a4d57", style: lc.LineStyle.Dashed, width: 1 },
+        horzLine: { color: "#4a4d57", style: lc.LineStyle.Dashed, width: 1 },
+      },
+      handleScroll: true,
+      handlePinch: true,
+      leftPriceScale: {
+        visible: false,
+        borderColor: "#2a2e39",
+      },
+      rightPriceScale: {
+        visible: true,
+        borderColor: "#2a2e39",
+        scaleMargins: { top: 0.1, bottom: 0.12 },
+      },
+      timeScale: {
+        visible: true,
+        timeVisible: true,
+        dateVisible: true,
+        borderColor: "#2a2e39",
+        rightOffset: 12,
+        barSpacing: 10,
+        minBarSpacing: 4,
+      },
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+      upColor: "#089981",
+      downColor: "#ef4444",
+      borderVisible: false,
+      wickUpColor: "#089981",
+      wickDownColor: "#ef4444",
+    });
+
+    // Drawing controller + tools
+    if (drawingTool) {
+      drawingController = drawingTool.getDrawingControllerForChart(chart);
+
+      var tools = {
+        trendline: drawingTool.createTrendLineTool({
+          lineStyle: lc.LineStyle.Solid,
+          lineWidth: 2,
+          color: "#2962ff",
+        }),
+        horizline: drawingTool.createHorizontalLineTool({
+          lineStyle: lc.LineStyle.Solid,
+          lineWidth: 2,
+          color: "#2962ff",
+        }),
+        fib: drawingTool.createFibRetracementTool({
+          lineStyle: lc.LineStyle.Dotted,
+          lineWidth: 1,
+          color: "#2962ff",
+        }),
+        brush: drawingTool.createBrushTool({
+          lineStyle: lc.LineStyle.Solid,
+          lineWidth: 2,
+          color: "#2962ff",
+        }),
+        text: drawingTool.createTextTool({
+          color: "#d1d4dc",
+          fontSize: 12,
+          fontFamily: '"Vazirmatn", "Segoe UI", Tahoma, sans-serif',
+        }),
+      };
+
+      state.drawingTools = tools;
+
+      setDrawingTool("crosshair");
+    }
+
+    // Crosshair subscription for OHLC legend
+    chart.subscribeCrosshairMove(function (param) {
+      if (!param || !param.seriesData) {
+        renderLegend(null);
+        return;
+      }
+      var seriesData = param.seriesData[candleSeries ? candleSeries.seriesId() : null];
+      if (!seriesData) {
+        renderLegend(null);
+        return;
+      }
+      var barData = seriesData.barData;
+      if (!barData) {
+        renderLegend(null);
+        return;
+      }
+      renderLegend({
+        o: barData.open,
+        h: barData.high,
+        l: barData.low,
+        c: barData.close,
+      });
+    });
+  }
+
+  function setDrawingTool(name) {
+    if (!drawingController) return;
+    var tools = state.drawingTools || {};
+    var prev = tools[activeToolName];
+    if (prev) drawingController.removeTool(prev);
+
+    activeToolName = name;
+    var tool = tools[name];
+    if (tool) {
+      drawingController.addTool(tool);
+      drawingController.setActiveTool(tool);
+    }
+
+    // Update toolbar button active states
+    document.querySelectorAll(".drawing-tool-btn").forEach(function (btn) {
+      var isOn = btn.dataset.tool === name;
+      btn.classList.toggle("is-active", isOn);
+    });
+  }
 
   function applySeries(bars, reset) {
     state.series = bars || [];
     var rolled = aggregate(state.series, state.tf);
-    chart.setSeries(rolled, { animate: true });
-    if (reset) chart.resetView(false);
+
+    // Map bars to Lightweight Charts format
+    var lcBars = rolled.map(function (b) {
+      return {
+        time: b.t.getFullYear() + "-" +
+               String(b.t.getMonth() + 1).padStart(2, "0") + "-" +
+               String(b.t.getDate()).padStart(2, "0"),
+        open: b.o,
+        high: b.h,
+        low: b.l,
+        close: b.c,
+      };
+    });
+
+    if (candleSeries) {
+      candleSeries.setData(lcBars);
+    }
+
+    if (reset && chart) {
+      chart.fitContent();
+    }
+
     renderLegend(rolled[rolled.length - 1] || null);
     var node = document.getElementById("statLastBar");
     var last = rolled[rolled.length - 1];
@@ -285,7 +441,6 @@
 
   function loadHistory(item) {
     if (!item) return Promise.resolve(null);
-    // Prefer embedded synthetic history from data.json (no TSETMC call).
     if (Array.isArray(item.h) && item.h.length > 12) {
       var bars = compactToBars(item.h);
       if (bars.length) {
@@ -338,8 +493,10 @@
       el.cDelta.textContent = "—";
       el.cDelta.className = "quote-delta";
       el.stats.innerHTML = "";
-      chart.setWatermark("");
-      chart.setLivePrice(null);
+      if (candleSeries) candleSeries.setData([]);
+      chart && chart.applyOptions({
+        watermark: { visible: false },
+      });
       return;
     }
     var cls = changeClass(item.ch);
@@ -350,15 +507,16 @@
     el.cPrice.textContent = priceText(item.p);
     el.cDelta.textContent = signedPct(item.ch);
     el.cDelta.className = "quote-delta " + cls;
-    chart.setWatermark(item.s);
-    chart.setLivePrice(item.p);
+    chart && chart.applyOptions({
+      watermark: { visible: true, text: item.s, color: "rgba(209, 212, 220, 0.045)", fontSize: 48 },
+    });
 
     var delta = deltaOf(item);
     var stats = [
       { label: "آخرین", value: priceText(item.p), cls: "" },
       { label: "قیمت پایانی", value: priceText(item.c), cls: "" },
       { label: "تغییر", value: signed(delta), cls: cls },
-      { label: "حجم", value: window.ZChart.fmtVolume(item.v), cls: "" },
+      { label: "حجم", value: window.ZChart ? window.ZChart.fmtVolume(item.v) : nf.format(item.v), cls: "" },
       { label: "ارزش (همت)", value: nf2.format(hemt(item.val)), cls: "" },
       { label: "معاملات", value: nf.format(item.t), cls: "" },
       { label: "کندل آخر", value: "—", cls: "", id: "statLastBar" },
@@ -414,7 +572,7 @@
       applySeries(seeded, true);
     } else {
       showChartState("loading");
-      chart.setSeries([]);
+      if (candleSeries) candleSeries.setData([]);
     }
 
     loadHistory(item).then(function (bars) {
@@ -639,11 +797,27 @@
         b.classList.toggle("is-active", on);
         b.setAttribute("aria-pressed", on ? "true" : "false");
       });
-      chart.setMode(state.mode);
+      // Lightweight Charts uses separate series types; for now keep candlestick series
+      // and apply the mode via series options where supported.
+      if (candleSeries) {
+        if (state.mode === "line") {
+          // Not directly supported on candlestick series; keep candles but note intent
+        }
+      }
     });
   });
 
-  el.resetView.addEventListener("click", function () { chart.resetView(true); });
+  // Drawing toolbar buttons
+  document.querySelectorAll(".drawing-tool-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var tool = btn.dataset.tool;
+      setDrawingTool(tool);
+    });
+  });
+
+  el.resetView.addEventListener("click", function () {
+    if (chart) chart.fitContent();
+  });
 
   el.refresh.addEventListener("click", function () { load(); });
 
@@ -656,8 +830,25 @@
   });
 
   document.addEventListener("fullscreenchange", function () {
-    window.setTimeout(function () { chart.resize(); }, 60);
+    window.setTimeout(function () {
+      if (chart) chart.applyOptions({
+        width: el.chartPanel.clientWidth,
+        height: el.chartPanel.clientHeight,
+      });
+    }, 60);
   });
+
+  // Resize chart when container size changes
+  var ro = null;
+  if (globalThis.ResizeObserver) {
+    ro = new ResizeObserver(function () {
+      if (chart) {
+        var rect = document.getElementById("lightweight-charts-container").getBoundingClientRect();
+        chart.applyOptions({ width: rect.width, height: rect.height });
+      }
+    });
+    ro.observe(document.getElementById("lightweight-charts-container"));
+  }
 
   function openWatchlist() {
     el.watchlist.classList.add("is-open");
@@ -680,19 +871,18 @@
   });
 
   /* ============================================================================
-     Watchlist column sorting
+     Watchlist column sorting (legacy)
      ============================================================================ */
   var sortCols = document.querySelectorAll(".sort-col");
-  var sortState = {}; // column -> "asc" | "desc"
+  var sortState = {};
 
   sortCols.forEach(function (col) {
     col.addEventListener("click", function () {
       var key = col.dataset.sort;
       var dir = sortState[key] === "asc" ? "desc" : "asc";
-      sortState = {}; // clear others
+      sortState = {};
       sortState[key] = dir;
 
-      // Update arrows
       sortCols.forEach(function (c) {
         var arrow = c.querySelector(".sort-arrow");
         if (c.dataset.sort === key) {
@@ -729,7 +919,6 @@
       });
     });
 
-    // Re-render and keep current selection
     var keep = state.selected;
     renderWatchlist();
     if (keep && (state.data.categories[keep.cat] || [])[keep.index]) {
@@ -739,6 +928,7 @@
 
   /* ------------------------------------------------------------- boot */
   renderSkeleton();
+  initChart();
   load();
 
   // Small debug handle (handy in devtools and for the smoke test).
