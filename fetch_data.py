@@ -18,11 +18,14 @@ Usage:
                          [--insecure] [--history-days N]
 
 The BrsApi AllSymbols endpoint returns the live symbol snapshot (last price,
-change %, volume, value, trades) for every traded instrument. Historical
-candlestick bars are not available through this single endpoint, so a
-plausible synthetic daily history (backfilled from the last price) is generated
-for every symbol so the chart pane works without calling the blocked TSETMC
-history endpoint. Pass ``--history-days 0`` to keep ``h`` empty.
+change %, volume, value, trades) for every traded instrument. Each symbol is
+classified into one of the dashboard categories ("stocks", "funds",
+"goldFunds", "options", "other") using the 'l30' (name) and 'cs' (group)
+fields from the response. Historical candlestick bars are not available
+through this single endpoint, so a plausible synthetic daily history
+(backfilled from the last price) is generated for every symbol so the chart
+pane works without calling the blocked TSETMC history endpoint. Pass
+``--history-days 0`` to keep ``h`` empty.
 """
 
 import argparse
@@ -47,12 +50,58 @@ HEADERS = {
 
 TEHRAN_TZ = dt.timezone(dt.timedelta(hours=3, minutes=30))
 
-# The dashboard groups symbols into these categories. BrsApi's AllSymbols
-# snapshot does not carry a reliable market/sector flow flag, so every
-# instrument is placed under "stocks" (the primary board). This keeps the
-# watchlist and prices fully functional.
+# The dashboard groups symbols into these categories.
 CATEGORY_KEYS = ("stocks", "funds", "goldFunds", "options", "other")
 DEFAULT_CATEGORY = "stocks"
+
+# Keywords matched against the BrsApi 'l30' (name) field that identify funds and
+# gold funds. Gold-fund keywords are checked first so a name such as
+# "صندوق طلای ..." lands in goldFunds rather than the generic funds bucket.
+FUND_NAME_KEYWORDS = ("صندوق", "ص.س", "صندوق س")
+GOLD_FUND_NAME_KEYWORDS = ("طلا", "طلای")
+
+# Keywords matched against the BrsApi 'cs' (group) field that identify options
+# and derivatives instruments.
+OPTIONS_CS_KEYWORDS = ("اختیار", "right", "option")
+
+
+def classify(name, cs):
+    """Classify a symbol into one of CATEGORY_KEYS.
+
+    Uses the BrsApi 'l30' (name) and 'cs' (group) fields:
+
+    * ``goldFunds`` — name contains a gold keyword (e.g. "طلا").
+    * ``funds``     — name contains a fund keyword (e.g. "صندوق").
+    * ``options``   — name or group contains an option/derivative keyword.
+    * ``other``     — anything that does not look like a regular stock.
+    * ``stocks``    — default for ordinary equity symbols.
+    """
+    n = normalize_fa(name or "")
+    g = normalize_fa(cs or "")
+
+    combined = n + " " + g
+
+    if any(k in combined for k in GOLD_FUND_NAME_KEYWORDS):
+        return "goldFunds"
+    if any(k in combined for k in FUND_NAME_KEYWORDS):
+        return "funds"
+    if any(k in combined for k in OPTIONS_CS_KEYWORDS):
+        return "options"
+    return DEFAULT_CATEGORY
+
+
+def normalize_fa(value):
+    """Lowercase and normalize Persian/Arabic characters for keyword matching."""
+    if not value:
+        return ""
+    return (
+        str(value)
+        .replace("ي", "ی")
+        .replace("ى", "ی")
+        .replace("ك", "ک")
+        .strip()
+        .lower()
+    )
 
 
 def num(value):
@@ -124,6 +173,8 @@ def build(rows, history_days=0, seed_offset=0):
         if not symbol:
             continue
         name = (r.get("l30") or "").strip()
+        group = (r.get("cs") or "").strip()
+        category = classify(name, group)
         last = num(r.get("pc")) or 0.0
         close = num(r.get("pl")) or last
         prev = num(r.get("py"))
@@ -134,7 +185,7 @@ def build(rows, history_days=0, seed_offset=0):
         value = num(r.get("tval")) or 0.0
         trades = num(r.get("tno")) or 0.0
         history = synthetic_history(last, close, days=history_days, seed=idx + seed_offset)
-        buckets[DEFAULT_CATEGORY].append(
+        buckets[category].append(
             {
                 "s": symbol,
                 "n": name,

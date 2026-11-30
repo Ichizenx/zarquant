@@ -492,7 +492,7 @@ svg { display: block; }
 .wl-cols,
 .wl-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px 84px 80px 72px;
+  grid-template-columns: minmax(0, 1fr) 90px 84px 72px;
   gap: 4px;
   align-items: center;
 }
@@ -598,7 +598,6 @@ svg { display: block; }
 
 .wl-row .last,
 .wl-row .close,
-.wl-row .volume,
 .wl-row .chg,
 .wl-row .pct {
   direction: ltr;

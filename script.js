@@ -473,7 +473,6 @@
       '<span class="sym">' + escapeHtml(item.s) + "</span>" +
       '<span class="last">' + priceText(item.p) + "</span>" +
       '<span class="close ' + closeCls + '">' + priceText(item.c) + "</span>" +
-      '<span class="volume">' + window.ZChart.fmtVolume(item.v) + "</span>" +
       '<span class="pct ' + cls + '">' + signedPct(item.ch) + "</span>" +
       "</button>"
     );
