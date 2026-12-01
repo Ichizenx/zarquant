@@ -80,7 +80,6 @@
     cName: $("#cName"),
     cPrice: $("#cPrice"),
     cDelta: $("#cDelta"),
-    themeToggle: $("#themeToggle"),
     marketToggle: $("#marketToggle"),
     lgO: $("#lgO"),
     lgH: $("#lgH"),
@@ -876,6 +875,20 @@
   function load() {
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
+    // Crypto market reads its own file so it does not depend on data.json
+    // (which is updated manually and may be missing or stale on GitHub).
+    if (state.market === "crypto") {
+      return loadCryptoOnly().then(function () {
+        el.refresh.classList.remove("is-spinning");
+      }).catch(function () {
+        el.sync.classList.add("is-error");
+        el.sync.textContent = "خطا در دریافت داده";
+        showChartState("error");
+        el.empty.hidden = false;
+        el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+        el.refresh.classList.remove("is-spinning");
+      });
+    }
     return fetch("data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
@@ -888,15 +901,6 @@
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
         renderPulse();
         renderWatchlist();
-        if (state.market === "crypto") {
-          loadCrypto().then(function () {
-            renderWatchlist();
-            var first = (state.data.categories.crypto || [])[0];
-            if (first) selectRow("crypto", 0);
-            else showChartState("empty");
-          });
-          return;
-        }
         var keep = state.selected;
         if (keep && (data.categories[keep.cat] || [])[keep.index]) {
           selectRow(keep.cat, keep.index);
@@ -918,31 +922,28 @@
       });
   }
 
-  /* ------------------------------------------------------------- crypto */
-  function loadCrypto() {
-    if (state.cryptoLoaded && state.data.categories.crypto) {
-      return Promise.resolve();
-    }
-    el.refresh.classList.add("is-spinning");
+  /* ------------------------------------------------------------- crypto-only load */
+  function loadCryptoOnly() {
     return fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
       })
       .then(function (data) {
-        state.cryptoLoaded = true;
-        if (!state.data.categories) state.data.categories = {};
-        state.data.categories.crypto = data.categories.crypto;
+        state.data = {
+          updated: data.updated,
+          source: data.source,
+          counts: data.counts,
+          categories: data.categories,
+        };
+        state.limits = {};
+        el.sync.classList.remove("is-error");
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
-      })
-      .catch(function (err) {
-        console.error("crypto fetch failed:", err);
-        showChartState("error");
-        el.empty.hidden = false;
-        el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
-      })
-      .then(function () {
-        el.refresh.classList.remove("is-spinning");
+        renderPulse();
+        renderWatchlist();
+        var first = (state.data.categories.crypto || [])[0];
+        if (first) selectRow("crypto", 0);
+        else showChartState("empty");
       });
   }
 
@@ -1058,29 +1059,23 @@
 
   el.refresh.addEventListener("click", function () { load(); });
 
-  el.themeToggle.addEventListener("click", function () {
-    var current = document.documentElement.getAttribute("data-theme");
-    var next = current === LIGHT ? DARK : LIGHT;
-    applyTheme(next);
-  });
-
   el.marketToggle.addEventListener("click", function () {
     var next = state.market === "stocks" ? "crypto" : "stocks";
     state.market = next;
     el.marketToggle.setAttribute("aria-pressed", next === "crypto" ? "true" : "false");
     el.marketToggle.title = next === "crypto" ? "بازار: ارز دیجیتال" : "بازار: سهام (ایران)";
-    renderWatchlist();
     if (next === "crypto") {
-      loadCrypto().then(function () {
-        renderWatchlist();
+      loadCryptoOnly().then(function () {
         var first = (state.data.categories.crypto || [])[0];
         if (first) selectRow("crypto", 0);
         else showChartState("empty");
       });
     } else {
-      var first = (state.data.categories.stocks || [])[0];
-      if (first) selectRow("stocks", 0);
-      else showChartState("empty");
+      load().then(function () {
+        var first = (state.data.categories.stocks || [])[0];
+        if (first) selectRow("stocks", 0);
+        else showChartState("empty");
+      });
     }
   });
 
