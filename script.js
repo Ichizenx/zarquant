@@ -1068,7 +1068,7 @@
     var next = state.market === "stocks" ? "crypto" : "stocks";
     state.market = next;
     el.marketToggle.setAttribute("aria-pressed", next === "crypto" ? "true" : "false");
-    el.marketToggle.title = next === "crypto" ? "بازار: سهام (ایران)" : "بازار: ارز دیجیتال";
+    el.marketToggle.title = next === "crypto" ? "بازار: ارز دیجیتال" : "بازار: سهام (ایران)";
     renderWatchlist();
     if (next === "crypto") {
       loadCrypto().then(function () {
