@@ -38,12 +38,11 @@
 
   var state = {
     data: null,
-    symbols: null, // unified symbols array: stocks + crypto combined
     query: "",
     collapsed: new Set(["other"]),
     limits: {},
     selected: null,
-    market: "all", // "all" | "stocks" | "crypto"
+    market: "stocks", // "stocks" | "crypto" | "scanner"
     cryptoLoaded: false,
     scannerData: null,
     tf: "1D",
@@ -82,6 +81,7 @@
     cName: $("#cName"),
     cPrice: $("#cPrice"),
     cDelta: $("#cDelta"),
+    marketToggle: $("#marketToggle"),
     langToggle: $("#langToggle"),
     scannerToggle: $("#scannerToggle"),
     lgO: $("#lgO"),
@@ -766,35 +766,6 @@
     });
   }
 
-  function selectUnifiedRow(index) {
-    var items = state.symbols || [];
-    var item = items[index];
-    if (!item) return;
-    state.selected = { cat: "all", index: index };
-    var token = ++state.seq;
-
-    renderDetail(item);
-    markSelected();
-
-    var seeded = barsFromCompact(item.h);
-    if (seeded.length > 12) {
-      showChartState(null);
-      applySeries(seeded, true);
-    } else {
-      showChartState("loading");
-      if (candleSeries) candleSeries.setData([]);
-    }
-
-    loadHistory(item).then(function (bars) {
-      if (token !== state.seq || !bars) {
-        if (token === state.seq && !bars && seeded.length <= 12) showChartState("empty");
-        return;
-      }
-      showChartState(null);
-      applySeries(bars, seeded.length <= 12);
-    });
-  }
-
   function markSelected() {
     var previous = el.body.querySelector(".wl-row.is-selected");
     if (previous) previous.classList.remove("is-selected");
@@ -875,34 +846,13 @@
       renderScannerWatchlist();
       return;
     }
-    // Unified list: render all symbols (stocks + crypto combined)
-    if (!state.symbols) return;
-    var html = "";
-    var shown = 0;
-    for (var i = 0; i < state.symbols.length; i += 1) {
-      var it = state.symbols[i];
-      if (!it) continue;
-      var q = normalize(state.query);
-      if (!q || normalize(it.s).indexOf(q) >= 0 || normalize(it.n).indexOf(q) >= 0) {
-        var cls = changeClass(it.ch);
-        var marketCls = it.market === "crypto" ? "crypto" : "bourse";
-        var marketText = it.market === "crypto" ? "کریپتو" : "بورس";
-        html +=
-          '<button type="button" class="wl-row" data-index="' + i +
-          '" data-market="' + marketCls + '" title="' + escapeHtml(it.n) + '">' +
-          '<span class="sym">' + escapeHtml(it.s) + "</span>" +
-          '<span class="last">' + priceText(it.p) + "</span>" +
-          '<span class="close ' + cls + '">' + priceText(it.c) + "</span>" +
-          '<span class="pct ' + cls + '">' + signedPct(it.ch) + "</span>" +
-          '<span class="score">' + Math.round(it.score || 0) + "</span>" +
-          '<span class="reason">' + escapeHtml(it.reason || "") + "</span>" +
-          '<span class="rr">' + escapeHtml(it.riskReward || "1:2") + "</span>" +
-          '<span class="market ' + marketCls + '">' + escapeHtml(marketText) + "</span>" +
-          "</button>";
-        shown += 1;
-      }
-    }
+    var cats = CATEGORIES.filter(function (cat) {
+      return state.market === "crypto" ? cat.key === "crypto" : cat.key !== "crypto";
+    });
+    var html = cats.map(groupHtml).join("");
     el.body.innerHTML = html || "";
+    var shown = 0;
+    cats.forEach(function (cat) { shown += filtered(cat).length; });
     el.count.textContent = nf.format(shown);
     el.empty.hidden = shown !== 0;
     markSelected();
@@ -935,80 +885,34 @@
     if (state.market === "scanner") {
       return loadScanner();
     }
-    // Unified load: fetch both data.json (stocks) and crypto_data.json (crypto)
-    Promise.all([
-      fetch("data.json?v=" + Date.now(), { cache: "no-store" }),
-      fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" }).catch(function () { return { ok: false, json: function () { return null; } }; }),
-    ])
-      .then(function (responses) {
-        var stocksRes = responses[0];
-        var cryptoRes = responses[1];
-        if (!stocksRes.ok) throw new Error("HTTP " + stocksRes.status);
-        return stocksRes.json().then(function (stocksData) {
-          var cryptoData = null;
-          if (cryptoRes.ok) {
-            cryptoData = cryptoRes.json ? cryptoRes.json() : null;
-          }
-          return { stocks: stocksData, crypto: cryptoData };
-        });
+    // Crypto market reads its own file so it does not depend on data.json
+    // (which is updated manually and may be missing or stale on GitHub).
+    if (state.market === "crypto") {
+      return loadCryptoOnly().then(function () {
+        el.refresh.classList.remove("is-spinning");
+      }).catch(function () {
+        el.sync.classList.add("is-error");
+        el.sync.textContent = "خطا در دریافت داده";
+        showChartState("error");
+        el.empty.hidden = false;
+        el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+        el.refresh.classList.remove("is-spinning");
+      });
+    }
+    return fetch("data.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
       })
-      .then(function (result) {
-        var stocks = result.stocks;
-        var crypto = result.crypto;
-        var symbols = [];
-
-        // Collect stocks
-        if (stocks && stocks.categories) {
-          Object.keys(stocks.categories).forEach(function (catKey) {
-            var items = stocks.categories[catKey] || [];
-            items.forEach(function (it) {
-              symbols.push({
-                s: it.s,
-                n: it.n,
-                p: it.p,
-                c: it.c,
-                ch: it.ch || 0,
-                v: it.v || 0,
-                val: it.val || 0,
-                t: it.t || 0,
-                i: it.i || "",
-                k: it.k || "",
-                h: it.h || [],
-                market: "bourse",
-              });
-            });
-          });
-        }
-
-        // Collect crypto
-        if (crypto && crypto.categories && crypto.categories.crypto) {
-          crypto.categories.crypto.forEach(function (it) {
-            symbols.push({
-              s: it.s,
-              n: it.n,
-              p: it.p,
-              c: it.c,
-              ch: it.ch || 0,
-              v: it.v || 0,
-              val: it.val || 0,
-              t: it.t || 0,
-              i: it.i || "",
-              k: it.k || "",
-              h: it.h || [],
-              market: "crypto",
-            });
-          });
-        }
-
-        state.symbols = symbols;
-        state.data = stocks || { updated: "", counts: {}, categories: {} };
+      .then(function (data) {
+        state.data = data;
         state.limits = {};
         el.sync.classList.remove("is-error");
-        el.sync.textContent = "همه نمادها: " + whenText(stocks.updated || "");
-        renderUnifiedWatchlist();
-        var first = symbols[0];
-        if (first) selectUnifiedRow(0);
-        else showChartState("empty");
+        el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
+        renderPulse();
+        renderWatchlist();
+        // Chart only loads when a symbol is clicked; do not auto-select on page load.
+        showChartState(null);
       })
       .catch(function () {
         el.sync.classList.add("is-error");
@@ -1041,9 +945,8 @@
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
         renderPulse();
         renderWatchlist();
-        var first = (state.data.categories.crypto || [])[0];
-        if (first) selectRow("crypto", 0);
-        else showChartState("empty");
+        // Chart only loads when a symbol is clicked; do not auto-select on page load.
+        showChartState(null);
       });
   }
 
@@ -1051,64 +954,109 @@
   function loadScanner() {
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
-    // Reuse already-loaded unified symbols if available, otherwise load
-    if (state.symbols && state.symbols.length > 0) {
-      buildScannerFromSymbols(state.symbols);
-      return Promise.resolve();
-    }
-    return load().then(function () {
-      buildScannerFromSymbols(state.symbols);
-    });
-  }
+    return Promise.all([
+      fetch("data.json?v=" + Date.now(), { cache: "no-store" }),
+      fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" }).catch(function () { return { ok: false, json: function () { return null; } }; }),
+    ])
+      .then(function (responses) {
+        var stocksRes = responses[0];
+        var cryptoRes = responses[1];
+        if (!stocksRes.ok) throw new Error("HTTP " + stocksRes.status);
+        return stocksRes.json().then(function (stocksData) {
+          var cryptoData = null;
+          if (cryptoRes.ok) {
+            cryptoData = cryptoRes.json ? cryptoRes.json() : null;
+          }
+          return { stocks: stocksData, crypto: cryptoData };
+        });
+      })
+      .then(function (result) {
+        var stocks = result.stocks;
+        var crypto = result.crypto;
+        var allItems = [];
 
-  function buildScannerFromSymbols(symbols) {
-    var allItems = symbols.map(function (it) {
-      var vol = it.v || 0;
-      var ch = it.ch || 0;
-      var score = vol * 0.4 + ch * 0.6;
-      return {
-        s: it.s,
-        n: it.n,
-        p: it.p,
-        c: it.c,
-        ch: ch,
-        v: vol,
-        val: it.val || 0,
-        cat: it.market === "crypto" ? "crypto" : it.cat || "bourse",
-        score: score,
-        reason: it.reason || "Low Activity",
-        riskReward: it.riskReward || "1:2",
-      };
-    });
+        // Collect stocks
+        if (stocks && stocks.categories) {
+          Object.keys(stocks.categories).forEach(function (catKey) {
+            var items = stocks.categories[catKey] || [];
+            items.forEach(function (it) {
+              var vol = it.v || 0;
+              var ch = it.ch || 0;
+              var score = vol * 0.4 + ch * 0.6;
+              allItems.push({
+                s: it.s,
+                n: it.n,
+                p: it.p,
+                c: it.c,
+                ch: ch,
+                v: vol,
+                val: it.val || 0,
+                cat: catKey,
+                score: score,
+              });
+            });
+          }
+        }
 
-    // Sort by score descending
-    allItems.sort(function (a, b) { return b.score - a.score; });
+        // Collect crypto
+        if (crypto && crypto.categories && crypto.categories.crypto) {
+          crypto.categories.crypto.forEach(function (it) {
+            var vol = it.v || 0;
+            var ch = it.ch || 0;
+            var score = vol * 0.4 + ch * 0.6;
+            allItems.push({
+              s: it.s,
+              n: it.n,
+              p: it.p,
+              c: it.c,
+              ch: ch,
+              v: vol,
+              val: it.val || 0,
+              cat: "crypto",
+              score: score,
+            });
+          });
+        }
 
-    // Take top 50
-    allItems = allItems.slice(0, 50);
+        // Sort by score descending
+        allItems.sort(function (a, b) { return b.score - a.score; });
 
-    // Compute reason
-    allItems.forEach(function (it) {
-      if (it.score > 1000000) {
-        it.reason = "High Volume & Positive Momentum";
-      } else if (it.score > 100000) {
-        it.reason = "Moderate Volume & Momentum";
-      } else if (it.ch > 0) {
-        it.reason = "Positive Momentum";
-      } else {
-        it.reason = "Low Activity";
-      }
-      it.riskReward = "1:2";
-    });
+        // Take top 50
+        allItems = allItems.slice(0, 50);
 
-    state.scannerData = allItems;
-    state.limits = {};
-    el.sync.classList.remove("is-error");
-    el.sync.textContent = "اسکنر فرصت‌ها: " + whenText(state.data && state.data.updated || "");
-    renderScannerWatchlist();
-    var first = allItems[0];
-    if (first) selectScannerRow(0);
-    else showChartState("empty");
+        // Compute reason
+        allItems.forEach(function (it) {
+          if (it.score > 1000000) {
+            it.reason = "High Volume & Positive Momentum";
+          } else if (it.score > 100000) {
+            it.reason = "Moderate Volume & Momentum";
+          } else if (it.ch > 0) {
+            it.reason = "Positive Momentum";
+          } else {
+            it.reason = "Low Activity";
+          }
+          it.riskReward = "1:2";
+        });
+
+        state.scannerData = allItems;
+        state.limits = {};
+        el.sync.classList.remove("is-error");
+        el.sync.textContent = "اسکنر فرصت‌ها: " + whenText(stocks.updated || "");
+        renderScannerWatchlist();
+        var first = allItems[0];
+        if (first) selectScannerRow(0);
+        else showChartState("empty");
+      })
+      .catch(function () {
+        el.sync.classList.add("is-error");
+        el.sync.textContent = "خطا در دریافت داده";
+        showChartState("error");
+        el.empty.hidden = false;
+        el.empty.textContent = "داده‌ای دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+      })
+      .then(function () {
+        el.refresh.classList.remove("is-spinning");
+      });
   }
 
   function renderScannerWatchlist() {
@@ -1145,22 +1093,7 @@
   }
 
   function renderPulse() {
-    if (!state.data || !state.data.categories) {
-      // Fallback: use unified symbols for pulse count
-      if (state.symbols) {
-        var total = state.symbols.length;
-        var totalValue = 0;
-        state.symbols.forEach(function (it) { totalValue += it.val || 0; });
-        var cells = document.querySelectorAll(".pulse-cell");
-        if (cells.length) {
-          cells[0].querySelector("b").textContent = nf.format(total);
-          cells[0].querySelector("small").textContent = "نماد";
-          if (cells[1]) cells[1].querySelector("b").textContent = nf.format(totalValue);
-          if (cells[1]) cells[1].querySelector("small").textContent = "ارزش بازار";
-        }
-      }
-      return;
-    }
+    if (!state.data || !state.data.categories) return;
     var total = 0;
     var totalValue = 0;
     Object.keys(state.data.categories).forEach(function (key) {
@@ -1200,7 +1133,7 @@
       if (state.market === "scanner") {
         selectScannerRow(Number(row.dataset.index));
       } else {
-        selectUnifiedRow(Number(row.dataset.index));
+        selectRow(row.dataset.cat, Number(row.dataset.index));
       }
     }
   });
@@ -1288,6 +1221,24 @@
     el.marketToggle.setAttribute("aria-pressed", "false");
     el.marketToggle.title = "بازار: سهام (ایران)";
     loadScanner();
+  });
+
+  el.marketToggle.addEventListener("click", function () {
+    var next = state.market === "stocks" ? "crypto" : "stocks";
+    state.market = next;
+    el.marketToggle.setAttribute("aria-pressed", next === "crypto" ? "true" : "false");
+    el.marketToggle.title = next === "crypto" ? "بازار: ارز دیجیتال" : "بازار: سهام (ایران)";
+    if (next === "crypto") {
+      loadCryptoOnly().then(function () {
+        // Chart only loads when a symbol is clicked; do not auto-select on tab switch.
+        showChartState(null);
+      });
+    } else {
+      load().then(function () {
+        // Chart only loads when a symbol is clicked; do not auto-select on tab switch.
+        showChartState(null);
+      });
+    }
   });
 
   el.replayToggle.addEventListener("click", function () {

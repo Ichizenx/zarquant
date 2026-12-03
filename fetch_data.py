@@ -22,10 +22,9 @@ change %, volume, value, trades) for every traded instrument. Each symbol is
 classified into one of the dashboard categories ("stocks", "funds",
 "goldFunds", "options", "other") using the 'l30' (name) and 'cs' (group)
 fields from the response. Historical candlestick bars are not available
-through this single endpoint, so a plausible synthetic daily history
-(backfilled from the last price) is generated for every symbol so the chart
-pane works without calling the blocked TSETMC history endpoint. Pass
-``--history-days 0`` to keep ``h`` empty.
+through this single endpoint, so ``h`` is left empty by default to keep
+data.json small and fast to load; the chart pane loads only when a symbol is
+clicked. Pass ``--history-days N`` to regenerate a synthetic daily history.
 """
 
 import argparse
@@ -225,9 +224,9 @@ def main(argv=None):
     parser.add_argument(
         "--history-days",
         type=int,
-        default=60,
+        default=0,
         metavar="N",
-        help="days of synthetic daily history to attach to every symbol (default 60)",
+        help="days of synthetic daily history to attach to every symbol (default 0; kept empty for a small, fast data.json)",
     )
     parser.add_argument(
         "--no-history",
