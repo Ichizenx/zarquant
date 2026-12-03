@@ -26,20 +26,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      # fetch_data.py uses only the standard library (urllib + json), so there
-      # is nothing to pip install. It reads live market data from BrsApi.ir
-      # (AllSymbols endpoint) instead of TSETMC, and attaches a deterministic
-      # synthetic daily history to every symbol so the chart works without the
-      # blocked TSETMC history endpoint. The BRS_API_KEY secret must be
-      # configured in the repository settings.
-      # The BRS_API_KEY secret must be configured in the repository settings.
-      - name: Fetch BrsApi data
-        id: fetch
-        continue-on-error: true
-        env:
-          BRS_API_KEY: ${{ secrets.BRS_API_KEY }}
-        run: timeout 900 python fetch_data.py -o data.json --bars 150 --history-days 60
-
+      # fetch_crypto.py uses only the standard library (urllib + json), so CI
+      # needs no pip install. It reads the top 10 coins by market cap from
+      # CoinGecko (which does NOT block GitHub IPs) together with 90 days of
+      # OHLC history per coin, and writes crypto_data.json. The optional
+      # COINGECKO_API_KEY secret raises the rate limit but is not required.
       - name: Fetch CoinGecko crypto data
         id: fetch-crypto
         continue-on-error: true
@@ -54,16 +45,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json crypto_data.json index.html
+          git add crypto_data.json index.html
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: update market data and encrypted site"
+            git commit -m "chore: update crypto market data"
             git push
           fi
-
-      - name: Fail when the market data refresh failed
-        if: steps.fetch.outcome == 'failure'
-        run: |
-          echo "::error::BrsApi was unreachable from the runner; data.json was not refreshed."
-          exit 1

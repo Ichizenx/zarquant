@@ -108,14 +108,6 @@ def get(url, timeout=30):
     return json.loads(body.decode("utf-8", "replace"))
 
 
-def ohlc_url(coin_id):
-    return (
-        "https://api.coingecko.com/api/v3/coins/"
-        + coin_id
-        + "/ohlc?vs_currency=usd&days=90"
-    )
-
-
 def get_with_retry(url, timeout=30, retries=4):
     """GET JSON from url, retrying with backoff on 429 / transient errors."""
     last_exc = None
