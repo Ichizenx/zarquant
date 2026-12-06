@@ -903,7 +903,6 @@
         state.limits = {};
         el.sync.classList.remove("is-error");
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
-        renderPulse();
         renderWatchlist();
         // Chart only loads when a symbol is clicked; do not auto-select on page load.
         showChartState(null);
