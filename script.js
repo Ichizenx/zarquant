@@ -883,48 +883,17 @@
     console.log("[crypto] load() called; market=", state.market);
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
-    if (state.market === "scanner") {
-      return loadScanner();
-    }
-    // Crypto market reads its own file so it does not depend on data.json
-    // (which is updated manually and may be missing or stale on GitHub).
-    if (state.market === "crypto") {
-      return loadCryptoOnly().then(function () {
-        el.refresh.classList.remove("is-spinning");
-      }).catch(function () {
-        el.sync.classList.add("is-error");
-        el.sync.textContent = "خطا در دریافت داده";
-        showChartState("error");
-        el.empty.hidden = false;
-        el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
-        el.refresh.classList.remove("is-spinning");
-      });
-    }
-    return fetch("data.json?v=" + Date.now(), { cache: "no-store" })
-      .then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
-      })
-      .then(function (data) {
-        state.data = data;
-        state.limits = {};
-        el.sync.classList.remove("is-error");
-        el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
-        renderPulse();
-        renderWatchlist();
-        // Chart only loads when a symbol is clicked; do not auto-select on page load.
-        showChartState(null);
-      })
-      .catch(function () {
-        el.sync.classList.add("is-error");
-        el.sync.textContent = "خطا در دریافت داده";
-        showChartState("error");
-        el.empty.hidden = false;
-        el.empty.textContent = "داده‌ای دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
-      })
-      .then(function () {
-        el.refresh.classList.remove("is-spinning");
-      });
+    // Only load crypto_data.json; ignore data.json (Stocks market disabled).
+    return loadCryptoOnly().then(function () {
+      el.refresh.classList.remove("is-spinning");
+    }).catch(function () {
+      el.sync.classList.add("is-error");
+      el.sync.textContent = "خطا در دریافت داده";
+      showChartState("error");
+      el.empty.hidden = false;
+      el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+      el.refresh.classList.remove("is-spinning");
+    });
   }
 
   /* ------------------------------------------------------------- crypto-only load */
