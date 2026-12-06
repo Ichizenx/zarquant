@@ -737,7 +737,7 @@
     renderDetail(item);
     markSelected();
 
-    var seeded = barsFromCompact(item.h);
+    var seeded = compactToBars(item.h);
     if (seeded.length > 12) {
       showChartState(null);
       applySeries(seeded, true);
@@ -832,10 +832,6 @@
 
   function renderWatchlist() {
     if (!state.data) return;
-    if (state.market === "scanner") {
-      renderScannerWatchlist();
-      return;
-    }
     var cats = CATEGORIES.filter(function (cat) {
       return state.market === "crypto" ? cat.key === "crypto" : cat.key !== "crypto";
     });
