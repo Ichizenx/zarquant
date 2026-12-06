@@ -1,7 +1,5 @@
 /* ============================================================================
    Zarquant app — data loading, watchlist, selection, history cache, chrome.
-   The chart now uses TradingView Lightweight Charts (via CDN) with the
-   lightweight-charts-drawing plugin for a professional drawing toolbar.
    ========================================================================== */
 (function () {
   "use strict";
@@ -42,7 +40,7 @@
     collapsed: new Set(["other"]),
     limits: {},
     selected: null,
-    market: "stocks", // "stocks" | "crypto" | "scanner"
+    market: "crypto", // <--- تغییر یافت: فقط ارز دیجیتال
     cryptoLoaded: false,
     scannerData: null,
     tf: "1D",
@@ -299,7 +297,6 @@
       wickDownColor: "#ef4444",
     });
 
-    // Drawing controller + tools
     if (drawingTool) {
       drawingController = drawingTool.getDrawingControllerForChart(chart);
 
@@ -336,7 +333,6 @@
       setDrawingTool("crosshair");
     }
 
-    // Crosshair subscription for OHLC legend
     chart.subscribeCrosshairMove(function (param) {
       if (!param || !param.seriesData) {
         renderLegend(null);
@@ -359,8 +355,6 @@
         c: barData.close,
       });
 
-      // While the user is picking the replay start candle, track the hovered bar
-      // so a single click confirms the starting point.
       if (state.replay.selecting && state.replay.fullBars) {
         var idx = state.replay.fullBars.findIndex(function (b) {
           return b.time === barData.time;
@@ -373,7 +367,6 @@
       }
     });
 
-    // Confirm the replay start candle when the user clicks the chart.
     chart.subscribeClick(function (param) {
       if (!state.replay.selecting || !state.replay.fullBars) return;
       if (!param || !param.seriesData) return;
@@ -396,7 +389,6 @@
       drawingController.setActiveTool(tool);
     }
 
-    // Update toolbar button active states
     document.querySelectorAll(".drawing-tool-btn").forEach(function (btn) {
       var isOn = btn.dataset.tool === name;
       btn.classList.toggle("is-active", isOn);
@@ -407,7 +399,6 @@
     state.series = bars || [];
     var rolled = aggregate(state.series, state.tf);
 
-    // Map bars to Lightweight Charts format
     var lcBars = rolled.map(function (b) {
       return {
         time: b.t.getFullYear() + "-" +
@@ -424,7 +415,6 @@
       candleSeries.setData(lcBars);
     }
 
-    // Keep the full series so the replay tool can reveal it candle by candle.
     state.replay.fullBars = lcBars;
     if (state.replay.active) applyReplayBars(state.replay.playIndex);
 
@@ -883,7 +873,8 @@
     console.log("[crypto] load() called; market=", state.market);
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
-    // Only load crypto_data.json; ignore data.json (Stocks market disabled).
+    
+    // فقط ارز دیجیتال را لود کن (بورس غیرفعال است)
     return loadCryptoOnly().then(function () {
       el.refresh.classList.remove("is-spinning");
     }).catch(function () {
@@ -923,166 +914,6 @@
       });
   }
 
-  /* ------------------------------------------------------------- scanner-only load */
-  function loadScanner() {
-    el.refresh.classList.add("is-spinning");
-    showChartState("loading");
-    return Promise.all([
-      fetch("data.json?v=" + Date.now(), { cache: "no-store" }),
-      fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" }).catch(function () { return { ok: false, json: function () { return null; } }; }),
-    ])
-      .then(function (responses) {
-        var stocksRes = responses[0];
-        var cryptoRes = responses[1];
-        if (!stocksRes.ok) throw new Error("HTTP " + stocksRes.status);
-        return stocksRes.json().then(function (stocksData) {
-          var cryptoData = null;
-          if (cryptoRes.ok) {
-            cryptoData = cryptoRes.json ? cryptoRes.json() : null;
-          }
-          return { stocks: stocksData, crypto: cryptoData };
-        });
-      })
-      .then(function (result) {
-        var stocks = result.stocks;
-        var crypto = result.crypto;
-        var allItems = [];
-
-        // Collect stocks
-        if (stocks && stocks.categories) {
-          Object.keys(stocks.categories).forEach(function (catKey) {
-            var items = stocks.categories[catKey] || [];
-            items.forEach(function (it) {
-              var vol = it.v || 0;
-              var ch = it.ch || 0;
-              var score = vol * 0.4 + ch * 0.6;
-              allItems.push({
-                s: it.s,
-                n: it.n,
-                p: it.p,
-                c: it.c,
-                ch: ch,
-                v: vol,
-                val: it.val || 0,
-                cat: catKey,
-                score: score,
-              });
-            });
-          }
-        }
-
-        // Collect crypto
-        if (crypto && crypto.categories && crypto.categories.crypto) {
-          crypto.categories.crypto.forEach(function (it) {
-            var vol = it.v || 0;
-            var ch = it.ch || 0;
-            var score = vol * 0.4 + ch * 0.6;
-            allItems.push({
-              s: it.s,
-              n: it.n,
-              p: it.p,
-              c: it.c,
-              ch: ch,
-              v: vol,
-              val: it.val || 0,
-              cat: "crypto",
-              score: score,
-            });
-          });
-        }
-
-        // Sort by score descending
-        allItems.sort(function (a, b) { return b.score - a.score; });
-
-        // Take top 50
-        allItems = allItems.slice(0, 50);
-
-        // Compute reason
-        allItems.forEach(function (it) {
-          if (it.score > 1000000) {
-            it.reason = "High Volume & Positive Momentum";
-          } else if (it.score > 100000) {
-            it.reason = "Moderate Volume & Momentum";
-          } else if (it.ch > 0) {
-            it.reason = "Positive Momentum";
-          } else {
-            it.reason = "Low Activity";
-          }
-          it.riskReward = "1:2";
-        });
-
-        state.scannerData = allItems;
-        state.limits = {};
-        el.sync.classList.remove("is-error");
-        el.sync.textContent = "اسکنر فرصت‌ها: " + whenText(stocks.updated || "");
-        renderScannerWatchlist();
-        var first = allItems[0];
-        if (first) selectScannerRow(0);
-        else showChartState("empty");
-      })
-      .catch(function () {
-        el.sync.classList.add("is-error");
-        el.sync.textContent = "خطا در دریافت داده";
-        showChartState("error");
-        el.empty.hidden = false;
-        el.empty.textContent = "داده‌ای دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
-      })
-      .then(function () {
-        el.refresh.classList.remove("is-spinning");
-      });
-  }
-
-  function renderScannerWatchlist() {
-    if (!state.scannerData) return;
-    var html = "";
-    for (var i = 0; i < state.scannerData.length; i += 1) {
-      var it = state.scannerData[i];
-      var cls = changeClass(it.ch);
-      html +=
-        '<button type="button" class="wl-row" data-index="' + i +
-        '" data-sym="' + escapeHtml(it.s) + '" title="' + escapeHtml(it.n) + '">' +
-        '<span class="sym">' + escapeHtml(it.s) + "</span>" +
-        '<span class="last">' + priceText(it.p) + "</span>" +
-        '<span class="close ' + cls + '">' + priceText(it.c) + "</span>" +
-        '<span class="pct ' + cls + '">' + signedPct(it.ch) + "</span>" +
-        '<span class="score">' + Math.round(it.score) + "</span>" +
-        '<span class="reason">' + escapeHtml(it.reason) + "</span>" +
-        '<span class="rr">' + escapeHtml(it.riskReward) + "</span>" +
-        "</button>";
-    }
-    el.body.innerHTML = html;
-    el.count.textContent = nf.format(state.scannerData.length);
-    el.empty.hidden = state.scannerData.length !== 0;
-  }
-
-  function selectScannerRow(index) {
-    var items = state.scannerData || [];
-    var item = items[index];
-    if (!item) return;
-    state.selected = { cat: "scanner", index: index };
-    var token = ++state.seq;
-    renderDetail(item);
-    markSelected();
-  }
-
-  function renderPulse() {
-    if (!state.data || !state.data.categories) return;
-    var total = 0;
-    var totalValue = 0;
-    Object.keys(state.data.categories).forEach(function (key) {
-      var items = state.data.categories[key] || [];
-      total += items.length;
-      items.forEach(function (it) { totalValue += it.val || 0; });
-    });
-    var cells = document.querySelectorAll(".pulse-cell");
-    if (cells.length) {
-      cells[0].querySelector("b").textContent = nf.format(total);
-      cells[0].querySelector("small").textContent = "نماد";
-      if (cells[1]) cells[1].querySelector("b").textContent = nf.format(totalValue);
-      if (cells[1]) cells[1].querySelector("small").textContent = "ارزش بازار";
-    }
-  }
-
   /* ------------------------------------------------------------- events */
   el.body.addEventListener("click", function (event) {
     var toggle = event.target.closest("[data-toggle]");
@@ -1103,11 +934,7 @@
     }
     var row = event.target.closest(".wl-row");
     if (row && row.dataset.index) {
-      if (state.market === "scanner") {
-        selectScannerRow(Number(row.dataset.index));
-      } else {
-        selectRow(row.dataset.cat, Number(row.dataset.index));
-      }
+      selectRow(row.dataset.cat, Number(row.dataset.index));
     }
   });
 
@@ -1149,32 +976,6 @@
     });
   });
 
-  document.querySelectorAll(".seg-btn").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      state.mode = btn.dataset.mode;
-      document.querySelectorAll(".seg-btn").forEach(function (b) {
-        var on = b.dataset.mode === state.mode;
-        b.classList.toggle("is-active", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-      });
-      // Lightweight Charts uses separate series types; for now keep candlestick series
-      // and apply the mode via series options where supported.
-      if (candleSeries) {
-        if (state.mode === "line") {
-          // Not directly supported on candlestick series; keep candles but note intent
-        }
-      }
-    });
-  });
-
-  // Drawing toolbar buttons
-  document.querySelectorAll(".drawing-tool-btn").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var tool = btn.dataset.tool;
-      setDrawingTool(tool);
-    });
-  });
-
   el.resetView.addEventListener("click", function () {
     if (chart) chart.fitContent();
   });
@@ -1203,24 +1004,19 @@
     el.marketToggle.title = next === "crypto" ? "بازار: ارز دیجیتال" : "بازار: سهام (ایران)";
     if (next === "crypto") {
       loadCryptoOnly().then(function () {
-        // Chart only loads when a symbol is clicked; do not auto-select on tab switch.
         showChartState(null);
       });
     } else {
       load().then(function () {
-        // Chart only loads when a symbol is clicked; do not auto-select on tab switch.
         showChartState(null);
       });
     }
   });
 
-  // Category tabs (Stocks, Funds, Gold, Options, Crypto, Forex/America).
-  // Only "stocks" and "crypto" are backed by data files; the rest show nothing yet.
   document.querySelectorAll(".cat-tab").forEach(function (tab) {
     tab.addEventListener("click", function () {
       var key = tab.dataset.cat;
       console.log("[crypto] cat-tab clicked:", key);
-      // Update active tab styling
       document.querySelectorAll(".cat-tab").forEach(function (t) {
         var on = t.dataset.cat === key;
         t.classList.toggle("is-active", on);
@@ -1277,7 +1073,6 @@
     }, 60);
   });
 
-  // Resize chart when container size changes
   var ro = null;
   if (globalThis.ResizeObserver) {
     ro = new ResizeObserver(function () {
@@ -1309,68 +1104,11 @@
     if (event.key === "Escape") closeWatchlist();
   });
 
-  /* ============================================================================
-     Watchlist column sorting (legacy)
-     ============================================================================ */
-  var sortCols = document.querySelectorAll(".sort-col");
-  var sortState = {};
-
-  sortCols.forEach(function (col) {
-    col.addEventListener("click", function () {
-      var key = col.dataset.sort;
-      var dir = sortState[key] === "asc" ? "desc" : "asc";
-      sortState = {};
-      sortState[key] = dir;
-
-      sortCols.forEach(function (c) {
-        var arrow = c.querySelector(".sort-arrow");
-        if (c.dataset.sort === key) {
-          arrow.className = "sort-arrow " + (dir === "asc" ? "asc" : "desc");
-        } else {
-          arrow.className = "sort-arrow";
-        }
-      });
-
-      applyWatchlistSort(key, dir);
-    });
-  });
-
-  function applyWatchlistSort(key, dir) {
-    if (!state.data) return;
-    var multiplier = dir === "asc" ? 1 : -1;
-
-    Object.keys(state.data.categories).forEach(function (catKey) {
-      var group = state.data.categories[catKey];
-      if (!Array.isArray(group)) return;
-      group.sort(function (a, b) {
-        var av, bv;
-        switch (key) {
-          case "symbol": av = (a.s || "").toLowerCase(); bv = (b.s || "").toLowerCase(); break;
-          case "last": av = a.p || 0; bv = b.p || 0; break;
-          case "close": av = a.c || 0; bv = b.c || 0; break;
-          case "volume": av = a.v || 0; bv = b.v || 0; break;
-          case "change": av = a.ch || 0; bv = b.ch || 0; break;
-          default: av = 0; bv = 0;
-        }
-        if (av < bv) return -1 * multiplier;
-        if (av > bv) return 1 * multiplier;
-        return 0;
-      });
-    });
-
-    var keep = state.selected;
-    renderWatchlist();
-    if (keep && (state.data.categories[keep.cat] || [])[keep.index]) {
-      selectRow(keep.cat, keep.index);
-    }
-  }
-
   /* ------------------------------------------------------------- boot */
   renderSkeleton();
   initChart();
   applyTheme(resolveInitialTheme());
   load();
 
-  // Small debug handle (handy in devtools and for the smoke test).
   window.Zarquant = { state: state, chart: chart, select: selectRow, reload: load };
 })();
