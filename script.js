@@ -880,6 +880,7 @@
   }
 
   function load() {
+    console.log("[crypto] load() called; market=", state.market);
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
     if (state.market === "scanner") {
@@ -928,12 +929,15 @@
 
   /* ------------------------------------------------------------- crypto-only load */
   function loadCryptoOnly() {
+    console.log("[crypto] loadCryptoOnly() fetching crypto_data.json");
     return fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
+        console.log("[crypto] fetch response ok=", res.ok, "status=", res.status);
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
       })
       .then(function (data) {
+        console.log("[crypto] parsed data updated=", data.updated, "counts=", JSON.stringify(data.counts), "crypto items=", (data.categories && data.categories.crypto ? data.categories.crypto.length : 0));
         state.data = {
           updated: data.updated,
           source: data.source,
@@ -1239,6 +1243,40 @@
         showChartState(null);
       });
     }
+  });
+
+  // Category tabs (Stocks, Funds, Gold, Options, Crypto, Forex/America).
+  // Only "stocks" and "crypto" are backed by data files; the rest show nothing yet.
+  document.querySelectorAll(".cat-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      var key = tab.dataset.cat;
+      console.log("[crypto] cat-tab clicked:", key);
+      // Update active tab styling
+      document.querySelectorAll(".cat-tab").forEach(function (t) {
+        var on = t.dataset.cat === key;
+        t.classList.toggle("is-active", on);
+        t.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      if (key === "crypto") {
+        state.market = "crypto";
+        el.marketToggle.setAttribute("aria-pressed", "true");
+        el.marketToggle.title = "بازار: ارز دیجیتال";
+        loadCryptoOnly().then(function () {
+          showChartState(null);
+        });
+      } else if (key === "stocks") {
+        state.market = "stocks";
+        el.marketToggle.setAttribute("aria-pressed", "false");
+        el.marketToggle.title = "بازار: سهام (ایران)";
+        load().then(function () {
+          showChartState(null);
+        });
+      } else {
+        state.market = key;
+        renderWatchlist();
+        showChartState(null);
+      }
+    });
   });
 
   el.replayToggle.addEventListener("click", function () {
