@@ -710,6 +710,21 @@ svg { display: block; }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.wl-row .scan-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  margin-inline-start: 5px;
+  padding: 1px 4px;
+  border: 1px solid rgba(41, 98, 255, .35);
+  border-radius: 4px;
+  color: #8eafff;
+  background: rgba(41, 98, 255, .10);
+  font-size: 9px;
+  font-weight: 700;
+  direction: ltr;
+}
 
 .wl-row .last,
 .wl-row .close,
