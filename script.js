@@ -248,6 +248,12 @@
   function initChart() {
     var container = document.getElementById("lightweight-charts-container");
     if (!container) return;
+    if (!lc || typeof lc.createChart !== "function") {
+      showChartState("error");
+      if (el.chartStateTitle) el.chartStateTitle.textContent = "کتابخانه نمودار بارگذاری نشد";
+      if (el.chartStateSub) el.chartStateSub.textContent = "اتصال به CDN را بررسی و صفحه را تازه‌سازی کنید.";
+      return;
+    }
 
     chart = lc.createChart(container, {
       layout: {
@@ -330,20 +336,17 @@
 
       state.drawingTools = tools;
 
-      setDrawingTool("crosshair");
+      setDrawingTool("pan");
     }
 
     chart.subscribeCrosshairMove(function (param) {
-      if (!param || !param.seriesData) {
+      if (!param || !param.seriesData || !candleSeries) {
         renderLegend(null);
         return;
       }
-      var seriesData = param.seriesData[candleSeries ? candleSeries.seriesId() : null];
-      if (!seriesData) {
-        renderLegend(null);
-        return;
-      }
-      var barData = seriesData.barData;
+      var barData = typeof param.seriesData.get === "function"
+        ? param.seriesData.get(candleSeries)
+        : param.seriesData[candleSeries.seriesId ? candleSeries.seriesId() : null];
       if (!barData) {
         renderLegend(null);
         return;
@@ -357,21 +360,28 @@
 
       if (state.replay.selecting && state.replay.fullBars) {
         var idx = state.replay.fullBars.findIndex(function (b) {
-          return b.time === barData.time;
+          return String(b.time) === String(barData.time);
         });
         if (idx >= 0 && idx !== state.replay.startIndex) {
           state.replay.startIndex = idx;
-          el.replayHint.textContent = "شروع: " + barData.time + " (کلیک کنید)";
-          el.replayHint.className = "replay-hint is-warning";
+          if (el.replayHint) {
+            el.replayHint.textContent = "شروع: " + barData.time + " (برای تأیید کلیک کنید)";
+            el.replayHint.className = "replay-hint is-warning";
+          }
         }
       }
     });
 
     chart.subscribeClick(function (param) {
-      if (!state.replay.selecting || !state.replay.fullBars) return;
-      if (!param || !param.seriesData) return;
-      var seriesData = param.seriesData[candleSeries ? candleSeries.seriesId() : null];
-      if (!seriesData || !seriesData.barData) return;
+      if (!state.replay.selecting || !state.replay.fullBars || !param || !param.seriesData || !candleSeries) return;
+      var barData = typeof param.seriesData.get === "function"
+        ? param.seriesData.get(candleSeries)
+        : param.seriesData[candleSeries.seriesId ? candleSeries.seriesId() : null];
+      if (!barData) return;
+      var idx = state.replay.fullBars.findIndex(function (b) {
+        return String(b.time) === String(barData.time);
+      });
+      if (idx >= 0) state.replay.startIndex = idx;
       selectStart();
     });
   }
@@ -866,47 +876,144 @@
   }
 
   function load() {
-    console.log("[crypto] load() called; market=", state.market);
     el.refresh.classList.add("is-spinning");
     showChartState("loading");
-    
-    // فقط ارز دیجیتال را لود کن (بورس غیرفعال است)
-    return loadCryptoOnly().then(function () {
+    var task = state.market === "crypto"
+      ? loadCryptoOnly()
+      : state.market === "scanner"
+        ? loadScanner()
+        : loadStocks();
+    return task.then(function () {
       el.refresh.classList.remove("is-spinning");
-    }).catch(function () {
+    }).catch(function (error) {
+      console.error("[zarquant] market data load failed:", error);
       el.sync.classList.add("is-error");
       el.sync.textContent = "خطا در دریافت داده";
       showChartState("error");
       el.empty.hidden = false;
-      el.empty.textContent = "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.";
+      el.empty.textContent = state.market === "crypto"
+        ? "داده‌های ارز دیجیتال دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید."
+        : "داده‌های بازار سهام دریافت نشد؛ فایل data.json و اتصال را بررسی کنید.";
       el.refresh.classList.remove("is-spinning");
     });
   }
 
-  /* ------------------------------------------------------------- crypto-only load */
   function loadCryptoOnly() {
-    console.log("[crypto] loadCryptoOnly() fetching crypto_data.json");
     return fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
-        console.log("[crypto] fetch response ok=", res.ok, "status=", res.status);
-        if (!res.ok) throw new Error("HTTP " + res.status);
+        if (!res.ok) throw new Error("crypto_data.json HTTP " + res.status);
         return res.json();
       })
       .then(function (data) {
-        console.log("[crypto] parsed data updated=", data.updated, "counts=", JSON.stringify(data.counts), "crypto items=", (data.categories && data.categories.crypto ? data.categories.crypto.length : 0));
+        if (!data || !data.categories || !Array.isArray(data.categories.crypto)) {
+          throw new Error("Invalid crypto data schema");
+        }
+        state.market = "crypto";
         state.data = {
-          updated: data.updated,
-          source: data.source,
-          counts: data.counts,
+          updated: data.updated || data.last_updated || "",
+          source: data.source || "Crypto market data",
+          counts: data.counts || { crypto: data.categories.crypto.length },
           categories: data.categories,
         };
+        state.selected = null;
+        state.seq += 1;
+        state.series = [];
         state.limits = {};
+        if (candleSeries) candleSeries.setData([]);
+        renderDetail(null);
+        el.sync.classList.remove("is-error");
+        el.sync.textContent = "به‌روزرسانی: " + whenText(state.data.updated);
+        renderWatchlist();
+        showChartState(null);
+      });
+  }
+
+  function normalizeStockPayload(data) {
+    if (!data || typeof data !== "object") throw new Error("Invalid stock data");
+    var categories = data.categories && typeof data.categories === "object" ? data.categories : null;
+    if (!categories && Array.isArray(data.symbols)) {
+      categories = {
+        stocks: data.symbols.map(function (row) {
+          return {
+            s: row.s || row.symbol || row.ticker || "",
+            n: row.n || row.name || row.company || "",
+            p: Number(row.p != null ? row.p : row.last != null ? row.last : row.price) || 0,
+            c: Number(row.c != null ? row.c : row.close) || 0,
+            ch: Number(row.ch != null ? row.ch : row.change) || 0,
+            v: Number(row.v != null ? row.v : row.volume) || 0,
+            val: Number(row.val != null ? row.val : row.value) || 0,
+            t: Number(row.t != null ? row.t : row.trades) || 0,
+            i: row.i || row.isin || "",
+            k: String(row.k || row.insCode || row.id || ""),
+            h: Array.isArray(row.h) ? row.h : Array.isArray(row.history) ? row.history.map(function (bar) {
+              return { t: bar.t || bar.time, o: bar.o || bar.open, h: bar.h || bar.high, l: bar.l || bar.low, c: bar.c || bar.close, v: bar.v || bar.volume || 0 };
+            }) : [],
+          };
+        })
+      };
+    }
+    if (!categories) throw new Error("data.json has no categories or symbols array");
+    var normalized = {};
+    CATEGORIES.forEach(function (cat) {
+      var rows = Array.isArray(categories[cat.key]) ? categories[cat.key] : [];
+      normalized[cat.key] = rows.map(function (row) {
+        row = row || {};
+        return {
+          s: String(row.s || row.symbol || row.ticker || ""),
+          n: String(row.n || row.name || row.company || ""),
+          p: Number(row.p != null ? row.p : row.last != null ? row.last : row.price) || 0,
+          c: Number(row.c != null ? row.c : row.close) || 0,
+          ch: Number(row.ch != null ? row.ch : row.change) || 0,
+          v: Number(row.v != null ? row.v : row.volume) || 0,
+          val: Number(row.val != null ? row.val : row.value) || 0,
+          t: Number(row.t != null ? row.t : row.trades) || 0,
+          i: row.i || row.isin || "",
+          k: String(row.k || row.insCode || row.id || ""),
+          h: Array.isArray(row.h) ? row.h : Array.isArray(row.history) ? row.history.map(function (bar) {
+            return { t: bar.t || bar.time, o: bar.o || bar.open, h: bar.h || bar.high, l: bar.l || bar.low, c: bar.c || bar.close, v: bar.v || bar.volume || 0 };
+          }) : [],
+        };
+      }).filter(function (row) { return row.s; });
+    });
+    return {
+      updated: data.updated || data.last_updated || "",
+      source: data.source || "Iran market data",
+      counts: data.counts || {},
+      categories: normalized,
+    };
+  }
+
+  function loadStocks() {
+    return fetch("data.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("data.json HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (raw) {
+        var data = normalizeStockPayload(raw);
+        state.data = data;
+        state.selected = null;
+        state.seq += 1;
+        state.series = [];
+        state.limits = {};
+        if (candleSeries) candleSeries.setData([]);
+        renderDetail(null);
         el.sync.classList.remove("is-error");
         el.sync.textContent = "به‌روزرسانی: " + whenText(data.updated);
         renderWatchlist();
-        // Chart only loads when a symbol is clicked; do not auto-select on page load.
         showChartState(null);
       });
+  }
+
+  function loadScanner() {
+    state.market = "scanner";
+    return loadStocks().then(function () {
+      state.market = "scanner";
+      state.sort = { key: "ch", dir: "desc" };
+      renderSortArrows();
+      renderWatchlist();
+      el.sync.textContent = "اسکن بازار: مرتب‌سازی بر اساس بیشترین تغییر روزانه";
+    });
   }
 
   /* ------------------------------------------------------------- events */
@@ -989,23 +1096,16 @@
     el.scannerToggle.setAttribute("aria-pressed", "true");
     el.marketToggle.setAttribute("aria-pressed", "false");
     el.marketToggle.title = "بازار: سهام (ایران)";
-    loadScanner();
+    load();
   });
 
   el.marketToggle.addEventListener("click", function () {
-    var next = state.market === "stocks" ? "crypto" : "stocks";
+    var next = state.market === "crypto" ? "stocks" : "crypto";
     state.market = next;
+    el.scannerToggle.setAttribute("aria-pressed", "false");
     el.marketToggle.setAttribute("aria-pressed", next === "crypto" ? "true" : "false");
     el.marketToggle.title = next === "crypto" ? "بازار: ارز دیجیتال" : "بازار: سهام (ایران)";
-    if (next === "crypto") {
-      loadCryptoOnly().then(function () {
-        showChartState(null);
-      });
-    } else {
-      load().then(function () {
-        showChartState(null);
-      });
-    }
+    load();
   });
 
   document.querySelectorAll(".cat-tab").forEach(function (tab) {
@@ -1039,17 +1139,12 @@
     });
   });
 
-  el.replayToggle.addEventListener("click", function () {
-    if (state.replay.active) {
-      stopReplay();
-    } else {
-      enterReplay();
-    }
+  if (el.replayToggle) el.replayToggle.addEventListener("click", function () {
+    if (state.replay.active) stopReplay();
+    else enterReplay();
   });
-
-  el.replayPlay.addEventListener("click", function () { playReplay(); });
-
-  el.replayStop.addEventListener("click", function () { stopReplay(); });
+  if (el.replayPlay) el.replayPlay.addEventListener("click", function () { playReplay(); });
+  if (el.replayStop) el.replayStop.addEventListener("click", function () { stopReplay(); });
 
   el.expand.addEventListener("click", function () {
     if (!document.fullscreenElement) {
@@ -1069,14 +1164,15 @@
   });
 
   var ro = null;
-  if (globalThis.ResizeObserver) {
+  var chartContainer = document.getElementById("lightweight-charts-container");
+  if (chartContainer && typeof ResizeObserver !== "undefined") {
     ro = new ResizeObserver(function () {
       if (chart) {
-        var rect = document.getElementById("lightweight-charts-container").getBoundingClientRect();
-        chart.applyOptions({ width: rect.width, height: rect.height });
+        var rect = chartContainer.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) chart.applyOptions({ width: rect.width, height: rect.height });
       }
     });
-    ro.observe(document.getElementById("lightweight-charts-container"));
+    ro.observe(chartContainer);
   }
 
   function openWatchlist() {
