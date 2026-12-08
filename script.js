@@ -849,11 +849,15 @@
         out.push({ item: item, index: i });
       }
     }
-    if (state.sort.key) {
-      var asc = state.sort.dir === "asc";
+    if (state.sort.key || state.market === "scanner") {
+      var sortKey = state.market === "scanner" ? "scanScore" : state.sort.key;
+      var asc = state.market === "scanner" ? false : state.sort.dir === "asc";
       out.sort(function (a, b) {
-        var av = state.sort.key === "ch" ? (a.item.ch || 0) : normalize(a.item.s);
-        var bv = state.sort.key === "ch" ? (b.item.ch || 0) : normalize(b.item.s);
+        var av = sortKey === "ch" ? Number(a.item.ch) : sortKey === "scanScore" ? a.item.scanScore : normalize(a.item.s);
+        var bv = sortKey === "ch" ? Number(b.item.ch) : sortKey === "scanScore" ? b.item.scanScore : normalize(b.item.s);
+        var aMissing = av == null || !Number.isFinite(av);
+        var bMissing = bv == null || !Number.isFinite(bv);
+        if (aMissing !== bMissing) return aMissing ? 1 : -1;
         if (av < bv) return asc ? -1 : 1;
         if (av > bv) return asc ? 1 : -1;
         return 0;
@@ -868,7 +872,10 @@
     return (
       '<button type="button" class="wl-row" data-cat="' + catKey + '" data-index="' + index +
       '" data-sym="' + escapeHtml(item.s) + '" title="' + escapeHtml(item.n) + '">' +
-      '<span class="sym">' + escapeHtml(item.s) + "</span>" +
+      '<span class="sym">' + escapeHtml(item.s) +
+      (state.market === "scanner" && item.scanScore != null
+        ? '<small class="scan-score" title="امتیاز نسبی بر پایه داده‌های موجود بازار">' + Math.round(item.scanScore) + '</small>'
+        : "") + "</span>" +
       '<span class="last">' + priceText(item.p) + "</span>" +
       '<span class="close ' + closeCls + '">' + priceText(item.c) + "</span>" +
       '<span class="pct ' + cls + '">' + signedPct(item.ch) + "</span>" +
@@ -1066,14 +1073,69 @@
       });
   }
 
+  function rankPercentiles(items, field) {
+    var values = items.map(function (item) {
+      var value = Number(item[field]);
+      return Number.isFinite(value) && value > 0 ? value : null;
+    }).filter(function (value) { return value != null; }).sort(function (a, b) { return a - b; });
+    var ranks = new Map();
+    values.forEach(function (value, index) {
+      if (!ranks.has(value)) ranks.set(value, (index + 1) / values.length * 100);
+    });
+    return function (item) {
+      var value = Number(item[field]);
+      return Number.isFinite(value) && value > 0 && ranks.has(value) ? ranks.get(value) : null;
+    };
+  }
+
+  function buildScannerScores(data) {
+    var items = [];
+    CATEGORIES.forEach(function (cat) {
+      if (cat.key === "crypto") return;
+      (data.categories[cat.key] || []).forEach(function (item) { items.push(item); });
+    });
+    var rankValue = rankPercentiles(items, "val");
+    var rankVolume = rankPercentiles(items, "v");
+    var rankTrades = rankPercentiles(items, "t");
+    var changes = items.map(function (item) {
+      var value = Number(item.ch);
+      return Number.isFinite(value) ? value : null;
+    }).filter(function (value) { return value != null; }).sort(function (a, b) { return a - b; });
+    function changeRank(item) {
+      var value = Number(item.ch);
+      if (!Number.isFinite(value) || !changes.length) return null;
+      var first = changes.findIndex(function (entry) { return entry >= value; });
+      return (Math.max(0, first) + 1) / changes.length * 100;
+    }
+    items.forEach(function (item) {
+      var premium = Number(item.p) > 0 && Number(item.c) > 0
+        ? (Number(item.p) >= Number(item.c) ? 100 : 0)
+        : null;
+      var parts = [
+        { value: rankValue(item), weight: 35 },
+        { value: rankVolume(item), weight: 20 },
+        { value: rankTrades(item), weight: 15 },
+        { value: changeRank(item), weight: 20 },
+        { value: premium, weight: 10 },
+      ].filter(function (part) { return part.value != null && Number.isFinite(part.value); });
+      var totalWeight = parts.reduce(function (sum, part) { return sum + part.weight; }, 0);
+      item.scanScore = totalWeight
+        ? Math.round(parts.reduce(function (sum, part) { return sum + part.value * part.weight; }, 0) / totalWeight * 10) / 10
+        : null;
+    });
+    return items.length;
+  }
+
   function loadScanner() {
     state.market = "scanner";
     return loadStocks().then(function () {
       state.market = "scanner";
-      state.sort = { key: "ch", dir: "desc" };
+      var total = buildScannerScores(state.data);
+      state.sort = { key: "scanScore", dir: "desc" };
       renderSortArrows();
       renderWatchlist();
-      el.sync.textContent = "اسکن بازار: مرتب‌سازی بر اساس بیشترین تغییر روزانه";
+      el.sync.textContent = "اسکن بازار: رتبه‌بندی " + nf.format(total) +
+        " نماد بر اساس ارزش، حجم، معاملات و تغییر قیمت (امتیاز نسبی)";
     });
   }
 
