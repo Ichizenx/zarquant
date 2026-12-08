@@ -1220,10 +1220,23 @@
   });
 
   /* ------------------------------------------------------------- boot */
+  if (typeof initLang === "function") initLang();
   renderSkeleton();
   initChart();
   applyTheme(resolveInitialTheme());
   load();
 
-  window.Zarquant = { state: state, chart: chart, select: selectRow, reload: load };
+  window.Zarquant = {
+    state: state,
+    chart: chart,
+    select: selectRow,
+    reload: load,
+    refreshUI: function () {
+      renderWatchlist();
+      if (state.selected && state.data) {
+        var items = state.data.categories[state.selected.cat] || [];
+        renderDetail(items[state.selected.index] || null);
+      }
+    }
+  };
 })();
