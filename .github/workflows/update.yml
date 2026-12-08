@@ -39,15 +39,20 @@ jobs:
 
       # fetch_crypto.py uses only the standard library (urllib + json), so CI
       # needs no pip install. It reads up to 250 coins by market cap from
-      # CoinGecko, aggregates genuine 30-day intraday OHLC into daily candles,
-      # and writes crypto_data.json. The optional
+      # CoinGecko; genuine OHLC history is fetched only for the top 20 coins
+      # by default so the complete market-cap list can finish within CI limits.
+      # The optional
       # COINGECKO_API_KEY secret raises the rate limit but is not required.
       - name: Fetch CoinGecko crypto data
         id: fetch-crypto
         continue-on-error: true
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-        run: timeout 600 python fetch_crypto.py -o crypto_data.json
+        run: timeout 240 python fetch_crypto.py --history-limit 20 -o crypto_data.json
+
+      - name: Report crypto feed status
+        if: steps.fetch-crypto.outcome == 'failure'
+        run: echo "::warning::CoinGecko refresh failed; the previous crypto_data.json was preserved."
 
       - name: Report Iranian market feed status
         if: steps.fetch-iran-market.outcome == 'failure'
