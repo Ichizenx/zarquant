@@ -161,6 +161,21 @@ def fetch_top_coins():
     return data
 
 
+def save_payload(path, items):
+    """Atomically save the current market list and any history fetched so far."""
+    payload = {
+        "updated": dt.datetime.now(TEHRAN_TZ).isoformat(timespec="seconds"),
+        "source": "CoinGecko (api.coingecko.com)",
+        "counts": {"crypto": len(items)},
+        "categories": {"crypto": items},
+    }
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
+    os.replace(temp_path, path)
+    return payload
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Write CoinGecko top-250 crypto market data to crypto_data.json."
@@ -171,36 +186,35 @@ def main(argv=None):
     parser.add_argument(
         "--history-limit",
         type=int,
-        default=20,
-        help="number of top-ranked coins to fetch OHLC history for (default 20)",
+        default=5,
+        help="number of top-ranked coins to fetch OHLC history for (default 5)",
     )
     parser.add_argument(
         "--delay",
         type=float,
-        default=1.2,
-        help="seconds to sleep between per-coin OHLC requests (default 1.2)",
+        default=0.0,
+        help="seconds to sleep between per-coin OHLC requests (default 0)",
     )
     args = parser.parse_args(argv)
-
-    started = dt.datetime.now(TEHRAN_TZ)
 
     if not API_KEY:
         sys.stderr.write(
             "warning: COINGECKO_API_KEY is not set; using the unauthenticated "
-            "CoinGecko tier which is more rate-limit prone.\n"
+            "CoinGecko tier which is more rate-limit prone.\\n"
         )
 
     try:
         coins = fetch_top_coins()
     except Exception as exc:  # noqa: BLE001
-        sys.stderr.write("error: CoinGecko markets fetch failed: %s\n" % exc)
+        sys.stderr.write("error: CoinGecko markets fetch failed: %s\\n" % exc)
         return 1
     if not coins:
-        sys.stderr.write("error: CoinGecko returned an empty coin list\n")
+        sys.stderr.write("error: CoinGecko returned an empty coin list\\n")
         return 1
 
+    # Build and persist the complete market list BEFORE making any OHLC calls.
+    # A timeout/rate limit during chart history can therefore never erase listings.
     crypto_items = []
-    history_limit = max(0, min(args.history_limit, len(coins)))
     for rank, coin in enumerate(coins, start=1):
         coin_id = coin.get("id")
         symbol = (coin.get("symbol") or "").upper()
@@ -210,19 +224,6 @@ def main(argv=None):
         change = 0.0 if change is None else float(change)
         volume = coin.get("total_volume") or 0.0
         market_cap = coin.get("market_cap") or 0.0
-
-        history = []
-        if coin_id and rank <= history_limit:
-            try:
-                history = get_with_retry(ohlc_url(coin_id))
-                history = build_history(history)
-            except Exception as exc:  # noqa: BLE001
-                sys.stderr.write(
-                    "warning: OHLC fetch failed for %s (%s): %s\n" % (symbol, coin_id, exc)
-                )
-            if args.delay > 0 and rank < history_limit:
-                time.sleep(args.delay)
-
         crypto_items.append(
             {
                 "s": symbol,
@@ -235,29 +236,43 @@ def main(argv=None):
                 "t": 0,
                 "i": coin_id or "",
                 "k": coin_id or "",
-                "h": history,
+                "h": [],
             }
         )
-        print(
-            "  %2d %-10s %s price=%s history=%d"
-            % (rank, symbol, name, price, len(history))
-        )
 
-    crypto_items.sort(key=lambda x: x["val"], reverse=True)
+    crypto_items.sort(key=lambda item: item["val"], reverse=True)
+    payload = save_payload(args.out, crypto_items)
+    print(
+        "Saved market listings first: crypto=%d at %s"
+        % (len(crypto_items), payload["updated"]),
+        flush=True,
+    )
 
-    payload = {
-        "updated": dt.datetime.now(TEHRAN_TZ).isoformat(timespec="seconds"),
-        "source": "CoinGecko (api.coingecko.com)",
-        "counts": {"crypto": len(crypto_items)},
-        "categories": {"crypto": crypto_items},
-    }
-
-    with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
+    # Chart history is optional and is saved after every successful coin.
+    history_limit = max(0, min(args.history_limit, len(crypto_items)))
+    for rank, item in enumerate(crypto_items[:history_limit], start=1):
+        coin_id = item.get("i")
+        if not coin_id:
+            continue
+        try:
+            item["h"] = build_history(get_with_retry(ohlc_url(coin_id)))
+            payload = save_payload(args.out, crypto_items)
+            print(
+                "  history %d/%d %s candles=%d (saved)"
+                % (rank, history_limit, item["s"], len(item["h"])),
+                flush=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(
+                "warning: OHLC fetch failed for %s (%s): %s\\n" % (item["s"], coin_id, exc)
+            )
+        if args.delay > 0 and rank < history_limit:
+            time.sleep(args.delay)
 
     print(
         "Wrote %s: crypto=%d at %s"
-        % (args.out, len(crypto_items), payload["updated"])
+        % (args.out, len(crypto_items), payload["updated"]),
+        flush=True,
     )
     return 0
 
