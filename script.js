@@ -478,7 +478,13 @@
     state.replay.selecting = true;
     state.replay.startIndex = 0;
     state.replay.playIndex = 0;
-    applyReplayBars(0);
+    // Keep the full history visible while the user chooses the starting candle.
+    if (candleSeries) candleSeries.setData(state.replay.fullBars);
+    if (chart) chart.timeScale().fitContent();
+    if (el.replayHint) {
+      el.replayHint.textContent = "روی کندل شروع کلیک کنید";
+      el.replayHint.className = "replay-hint";
+    }
     replayUI();
   }
 
