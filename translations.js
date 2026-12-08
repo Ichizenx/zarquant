@@ -95,21 +95,20 @@ function t(key) {
 }
 
 function setLang(lang) {
+  if (lang !== "fa" && lang !== "en") return;
   CURRENT_LANG = lang;
   document.documentElement.setAttribute("lang", lang);
   document.documentElement.setAttribute("dir", lang === "fa" ? "rtl" : "ltr");
   document.body.setAttribute("data-lang", lang);
-  localStorage.setItem("zq:lang", lang);
+  try { localStorage.setItem("zq:lang", lang); } catch (err) { /* storage unavailable */ }
   renderTranslatedTexts();
-  if (typeof renderWatchlist === "function") renderWatchlist();
-  if (typeof renderDetail === "function" && typeof state !== "undefined" && state.selected && state.data) {
-    var selectedItems = state.data.categories[state.selected.cat] || [];
-    renderDetail(selectedItems[state.selected.index] || null);
+  if (window.Zarquant && typeof window.Zarquant.refreshUI === "function") {
+    window.Zarquant.refreshUI();
   }
 }
-
 function initLang() {
-  var stored = localStorage.getItem("zq:lang");
+  var stored = null;
+  try { stored = localStorage.getItem("zq:lang"); } catch (err) { /* storage unavailable */ }
   if (stored === "en" || stored === "fa") {
     CURRENT_LANG = stored;
   } else if (navigator.language && navigator.language.startsWith("en")) {
