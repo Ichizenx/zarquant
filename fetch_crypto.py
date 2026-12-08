@@ -3,14 +3,15 @@
 """
 fetch_crypto.py
 
-Pulls the top 250 cryptocurrencies by market cap from CoinGecko together with
-30 days of intraday OHLC data aggregated into daily candles per coin and writes crypto_data.json in the same
+Pulls the top 250 cryptocurrencies by market cap from CoinGecko. Genuine
+30-day OHLC history is fetched only for the top N coins to stay within free-tier
+rate limits; all market listings are retained even when history is unavailable. and writes crypto_data.json in the same
 schema Zarquant's frontend expects for data.json:
 
     {
       "updated": "...",
       "source": "CoinGecko (api.coingecko.com)",
-      "counts": {"crypto": 10},
+      "counts": {"crypto": 250},
       "categories": {
         "crypto": [
           {
@@ -47,9 +48,10 @@ Endpoints used:
 Usage:
     python fetch_crypto.py [-o crypto_data.json]
 
-With a demo API key the rate limit is higher, so all 11 calls succeed
-reliably. Without a key the free tier (~30 calls/minute) may still work but
-is rate-limit prone; the script retries with backoff on 429 responses.
+Market data for up to 250 coins is fetched in one markets request. OHLC history
+is fetched only for the top 20 coins by default. Without a key, OHLC requests
+may still be rate-limited; a failed history request never removes a coin from
+the market list.
 """
 
 import argparse
@@ -167,6 +169,12 @@ def main(argv=None):
         "-o", "--out", default="crypto_data.json", help="output file (default crypto_data.json)"
     )
     parser.add_argument(
+        "--history-limit",
+        type=int,
+        default=20,
+        help="number of top-ranked coins to fetch OHLC history for (default 20)",
+    )
+    parser.add_argument(
         "--delay",
         type=float,
         default=1.2,
@@ -192,6 +200,7 @@ def main(argv=None):
         return 1
 
     crypto_items = []
+    history_limit = max(0, min(args.history_limit, len(coins)))
     for rank, coin in enumerate(coins, start=1):
         coin_id = coin.get("id")
         symbol = (coin.get("symbol") or "").upper()
@@ -203,7 +212,7 @@ def main(argv=None):
         market_cap = coin.get("market_cap") or 0.0
 
         history = []
-        if coin_id:
+        if coin_id and rank <= history_limit:
             try:
                 history = get_with_retry(ohlc_url(coin_id))
                 history = build_history(history)
@@ -211,7 +220,7 @@ def main(argv=None):
                 sys.stderr.write(
                     "warning: OHLC fetch failed for %s (%s): %s\n" % (symbol, coin_id, exc)
                 )
-            if args.delay > 0:
+            if args.delay > 0 and rank < history_limit:
                 time.sleep(args.delay)
 
         crypto_items.append(
