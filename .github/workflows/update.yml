@@ -37,12 +37,9 @@ jobs:
         continue-on-error: true
         run: timeout 120 python fetch_data.py
 
-      # fetch_crypto.py uses only the standard library (urllib + json), so CI
-      # needs no pip install. It reads up to 250 coins by market cap from
-      # CoinGecko; genuine OHLC history is fetched only for the top 20 coins
-      # by default so the complete market-cap list can finish within CI limits.
-      # The optional
-      # COINGECKO_API_KEY secret raises the rate limit but is not required.
+      # The complete CoinGecko market list is saved atomically before any
+      # optional chart-history requests. Only the top 5 coins receive OHLC
+      # history here, so timeouts cannot prevent the full list being committed.
       - name: Fetch CoinGecko crypto data
         id: fetch-crypto
         continue-on-error: true
