@@ -3,8 +3,8 @@
 """
 fetch_crypto.py
 
-Pulls the top 10 cryptocurrencies by market cap from CoinGecko together with
-90 days of OHLC history per coin and writes crypto_data.json in the same
+Pulls the top 250 cryptocurrencies by market cap from CoinGecko together with
+30 days of intraday OHLC data aggregated into daily candles per coin and writes crypto_data.json in the same
 schema Zarquant's frontend expects for data.json:
 
     {
@@ -38,11 +38,11 @@ Only the standard library is used, so CI needs no pip install.
 The CoinGecko Demo API key is read from the COINGECKO_API_KEY environment
 variable and sent as the `x_cg_demo_api_key` query parameter:
 
-    https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&x_cg_demo_api_key=...
+    https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&x_cg_demo_api_key=...
 
 Endpoints used:
-  * https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&x_cg_demo_api_key=KEY
-  * https://api.coingecko.com/api/v3/coins/{id}/ohlc?vs_currency=usd&days=90&x_cg_demo_api_key=KEY
+  * https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&x_cg_demo_api_key=KEY
+  * https://api.coingecko.com/api/v3/coins/{id}/ohlc?vs_currency=usd&days=30&x_cg_demo_api_key=KEY
 
 Usage:
     python fetch_crypto.py [-o crypto_data.json]
@@ -76,7 +76,7 @@ def api_params():
 def markets_url():
     return (
         BASE_URL
-        + "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1"
+        + "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1"
         + api_params()
     )
 
@@ -86,7 +86,7 @@ def ohlc_url(coin_id):
         BASE_URL
         + "/coins/"
         + coin_id
-        + "/ohlc?vs_currency=usd&days=90"
+        + "/ohlc?vs_currency=usd&days=30"
         + api_params()
     )
 
@@ -127,36 +127,30 @@ def get_with_retry(url, timeout=30, retries=4):
 
 
 def build_history(ohlc):
-    """Convert CoinGecko OHLC [[ms, o, h, l, c], ...] into Zarquant history.
+    """Aggregate genuine intraday OHLC observations into daily candles.
 
-    Each entry becomes {"t": "YYYY-MM-DD", "o", "h", "l", "c", "v"} where v is
-    0 because the free OHLC endpoint does not provide volume.
+    CoinGecko Demo OHLC responses for a 30-day window are intraday bars.
+    We combine bars by Tehran calendar date without inventing prices or volume.
     """
-    bars = []
+    by_day = {}
     for row in ohlc:
         if not isinstance(row, list) or len(row) < 5:
             continue
-        ts = row[0]
         try:
-            day = dt.datetime.fromtimestamp(ts / 1000.0, tz=TEHRAN_TZ).date()
-        except (OverflowError, OSError, ValueError):
+            day = dt.datetime.fromtimestamp(row[0] / 1000.0, tz=TEHRAN_TZ).date().isoformat()
+            o, h, low, c = (float(row[i]) for i in range(1, 5))
+        except (TypeError, ValueError, OverflowError, OSError):
             continue
-        bars.append(
-            {
-                "t": day.isoformat(),
-                "o": float(row[1]),
-                "h": float(row[2]),
-                "l": float(row[3]),
-                "c": float(row[4]),
-                "v": 0,
-            }
-        )
-    # Deduplicate by date (CoinGecko can return intraday points) and sort.
-    by_day = {}
-    for bar in bars:
-        by_day[bar["t"]] = bar
-    return [by_day[k] for k in sorted(by_day)]
-
+        if not all(value > 0 for value in (o, h, low, c)):
+            continue
+        bar = by_day.get(day)
+        if bar is None:
+            by_day[day] = {"t": day, "o": o, "h": h, "l": low, "c": c, "v": 0}
+        else:
+            bar["h"] = max(bar["h"], h)
+            bar["l"] = min(bar["l"], low)
+            bar["c"] = c
+    return [by_day[key] for key in sorted(by_day)]
 
 def fetch_top_coins():
     data = get(markets_url())
@@ -167,7 +161,7 @@ def fetch_top_coins():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Write CoinGecko top-10 crypto market data to crypto_data.json."
+        description="Write CoinGecko top-250 crypto market data to crypto_data.json."
     )
     parser.add_argument(
         "-o", "--out", default="crypto_data.json", help="output file (default crypto_data.json)"
