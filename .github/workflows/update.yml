@@ -1,6 +1,12 @@
 name: Update market data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "fetch_data.py"
+      - "fetch_crypto.py"
+      - ".github/workflows/update.yml"
   schedule:
     # 18:00 Tehran time (UTC+03:30) = 14:30 UTC
     - cron: "30 14 * * *"
@@ -28,6 +34,7 @@ jobs:
 
       - name: Fetch complete Iranian market instruments
         id: fetch-iran-market
+        continue-on-error: true
         run: timeout 120 python fetch_data.py
 
       # fetch_crypto.py uses only the standard library (urllib + json), so CI
@@ -41,6 +48,10 @@ jobs:
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: timeout 600 python fetch_crypto.py -o crypto_data.json
+
+      - name: Report Iranian market feed status
+        if: steps.fetch-iran-market.outcome == 'failure'
+        run: echo "::warning::TSETMC market feed failed on the GitHub runner; existing data.json was preserved."
 
       - name: Copy plain index.src.html to index.html
         run: cp index.src.html index.html
