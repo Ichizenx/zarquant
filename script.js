@@ -1091,6 +1091,7 @@
   document.querySelectorAll(".tf").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (btn.dataset.tf === state.tf) return;
+      resetReplay();
       state.tf = btn.dataset.tf;
       document.querySelectorAll(".tf").forEach(function (b) {
         var on = b.dataset.tf === state.tf;
