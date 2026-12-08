@@ -967,7 +967,7 @@
             t: Number(row.t != null ? row.t : row.trades) || 0,
             i: row.i || row.isin || "",
             k: String(row.k || row.insCode || row.id || ""),
-            h: Array.isArray(row.h) ? row.h : Array.isArray(row.history) ? row.history.map(function (bar) {
+            h: !legacySyntheticHistory && Array.isArray(row.h) ? row.h : !legacySyntheticHistory && Array.isArray(row.history) ? row.history.map(function (bar) {
               return { t: bar.t || bar.time, o: bar.o || bar.open, h: bar.h || bar.high, l: bar.l || bar.low, c: bar.c || bar.close, v: bar.v || bar.volume || 0 };
             }) : [],
           };
@@ -975,6 +975,31 @@
       };
     }
     if (!categories) throw new Error("data.json has no categories or symbols array");
+
+    // Backward compatibility while the new full-market feed is being populated.
+    categories = Object.assign({}, categories);
+    if (Array.isArray(categories.funds)) {
+      var legacyFunds = categories.funds;
+      var fixedIncome = [];
+      var otherFunds = [];
+      legacyFunds.forEach(function (row) {
+        var fundName = normalize((row && (row.n || row.name)) || "");
+        if (fundName.indexOf("درآمد ثابت") >= 0 || fundName.indexOf("ثابت") >= 0) fixedIncome.push(row);
+        else otherFunds.push(row);
+      });
+      categories.fixedIncomeFunds = (categories.fixedIncomeFunds || []).concat(fixedIncome);
+      categories.otherFunds = (categories.otherFunds || []).concat(otherFunds);
+    }
+    if (Array.isArray(categories.goldFunds)) {
+      var verifiedGold = [];
+      categories.goldFunds.forEach(function (row) {
+        var goldName = normalize((row && (row.n || row.name)) || "");
+        if (goldName.indexOf("طلا") >= 0) verifiedGold.push(row);
+        else (categories.stocks = categories.stocks || []).push(row);
+      });
+      categories.goldFunds = verifiedGold;
+    }
+    var legacySyntheticHistory = /BrsApi/i.test(String(data.source || ""));
     var normalized = {};
     CATEGORIES.forEach(function (cat) {
       var rows = Array.isArray(categories[cat.key]) ? categories[cat.key] : [];
@@ -991,7 +1016,7 @@
           t: Number(row.t != null ? row.t : row.trades) || 0,
           i: row.i || row.isin || "",
           k: String(row.k || row.insCode || row.id || ""),
-          h: Array.isArray(row.h) ? row.h : Array.isArray(row.history) ? row.history.map(function (bar) {
+          h: !legacySyntheticHistory && Array.isArray(row.h) ? row.h : !legacySyntheticHistory && Array.isArray(row.history) ? row.history.map(function (bar) {
             return { t: bar.t || bar.time, o: bar.o || bar.open, h: bar.h || bar.high, l: bar.l || bar.low, c: bar.c || bar.close, v: bar.v || bar.volume || 0 };
           }) : [],
         };
