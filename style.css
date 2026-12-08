@@ -561,7 +561,7 @@ svg { display: block; }
 .wl-cols,
 .wl-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px 84px 72px 84px 140px 72px;
+  grid-template-columns: minmax(44px, 1fr) 64px 64px 52px;
   gap: 4px;
   align-items: center;
 }
@@ -578,13 +578,16 @@ svg { display: block; }
 .wl-cols span:not(:first-child) { direction: ltr; text-align: right; }
 
 .wl-body {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
+  height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: #363a45 transparent;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
 }
 .wl-body::-webkit-scrollbar { width: 8px; }
 .wl-body::-webkit-scrollbar-thumb {
