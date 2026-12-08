@@ -1108,15 +1108,11 @@
       return (Math.max(0, first) + 1) / changes.length * 100;
     }
     items.forEach(function (item) {
-      var premium = Number(item.p) > 0 && Number(item.c) > 0
-        ? (Number(item.p) >= Number(item.c) ? 100 : 0)
-        : null;
       var parts = [
         { value: rankValue(item), weight: 35 },
         { value: rankVolume(item), weight: 20 },
         { value: rankTrades(item), weight: 15 },
-        { value: changeRank(item), weight: 20 },
-        { value: premium, weight: 10 },
+        { value: changeRank(item), weight: 30 },
       ].filter(function (part) { return part.value != null && Number.isFinite(part.value); });
       var totalWeight = parts.reduce(function (sum, part) { return sum + part.weight; }, 0);
       item.scanScore = totalWeight
