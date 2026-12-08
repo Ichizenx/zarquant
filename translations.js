@@ -102,7 +102,10 @@ function setLang(lang) {
   localStorage.setItem("zq:lang", lang);
   renderTranslatedTexts();
   if (typeof renderWatchlist === "function") renderWatchlist();
-  if (typeof applySeries === "function") renderDetail(state.selected);
+  if (typeof renderDetail === "function" && typeof state !== "undefined" && state.selected && state.data) {
+    var selectedItems = state.data.categories[state.selected.cat] || [];
+    renderDetail(selectedItems[state.selected.index] || null);
+  }
 }
 
 function initLang() {
