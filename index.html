@@ -116,8 +116,16 @@
             </svg>
           </button>
           <div class="chart-replay" id="replayControls" hidden>
+            <button type="button" class="icon-btn sm" id="replayBack" title="یک کندل عقب" aria-label="یک کندل عقب" hidden>◀</button>
             <button type="button" class="icon-btn sm" id="replayPlay" title="پخش بازپخش" aria-label="پخش بازپخش" hidden>▶</button>
-            <button type="button" class="icon-btn sm" id="replayStop" title="توقف بازپخش" aria-label="توقف بازپخش" hidden>■</button>
+            <button type="button" class="icon-btn sm" id="replayForward" title="یک کندل جلو" aria-label="یک کندل جلو" hidden>▶|</button>
+            <select id="replaySpeed" class="replay-speed" aria-label="سرعت بازپخش" title="سرعت بازپخش" hidden>
+              <option value="1000">0.5x</option>
+              <option value="500" selected>1x</option>
+              <option value="250">2x</option>
+              <option value="100">5x</option>
+            </select>
+            <button type="button" class="icon-btn sm" id="replayStop" title="خروج از بازپخش" aria-label="خروج از بازپخش" hidden>■</button>
             <span class="replay-hint" id="replayHint" hidden>کندل شروع را انتخاب کنید</span>
           </div>
         </div>
