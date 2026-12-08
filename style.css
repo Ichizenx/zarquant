@@ -672,6 +672,7 @@ svg { display: block; }
   transition: background 0.1s ease;
 }
 .wl-row:hover { background: var(--hover); }
+.wl-row:focus-visible { outline-offset: -2px; }
 .wl-row.is-selected {
   background: rgba(41, 98, 255, 0.1);
   border-inline-start-color: var(--blue);
