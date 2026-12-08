@@ -8,13 +8,20 @@ JavaScript served by GitHub Pages.
 - **Live site:** https://ichizenx.github.io/zarquant/ (public, no password)
 - **Chart engine:** TradingView Lightweight Charts (via CDN) + lightweight-charts-drawing
   plugin (trend line, Fibonacci, horizontal/vertical lines, …)
-- **Data:** `data.json`, refreshed daily by a scheduled GitHub Action from BrsApi.
-  `fetch_data.py` pulls the market watch (`/Market/GetMarketWatch`) **and** the daily
-  candlestick history (OHLC, `/Market/GetCandlestick`) per symbol, storing history in
-  `data.json` with `YYYY-MM-DD` timestamps (Bearer auth via `BRS_API_KEY`).
-  Output schema: `{"last_updated", "total_symbols", "symbols": [{symbol, name, close,
-  change, volume, value, real_buy, real_sell, money_flow, is_halted, insCode,
-  history: [{time, open, high, low, close}]}]}`.
+- **Iran market data:** `data.json` is refreshed by GitHub Actions from the broad
+  TSETMC `ClosingPrice/GetMarketWatch` feed. It separates Tehran Stock Exchange,
+  Farabourse, base market, gold funds, fixed-income funds, other funds, call/put
+  options, debt, rights, futures, commodities, energy and other instruments.
+  The feed's instrument type code (`yVal`) and market flow are used for classification;
+  names alone are not treated as a reliable instrument taxonomy.
+- **Iran chart history:** `fetch_data.py` deliberately does not create synthetic candles.
+  It stores instrument codes and live market snapshots; `script.js` loads genuine daily
+  TSETMC history on demand when a symbol is selected. If the public feed is blocked or
+  unavailable on a GitHub runner, the Action warns and preserves the last data file.
+- **Crypto data:** `crypto_data.json` contains up to 250 assets ranked by market cap
+  from CoinGecko. `fetch_crypto.py` retrieves market snapshots and 30-day OHLC data,
+  aggregating intraday bars into genuine daily candles. The optional
+  `COINGECKO_API_KEY` secret improves rate-limit headroom..
 
 ## Layout
 
@@ -58,16 +65,15 @@ python -m http.server 8765 --bind 127.0.0.1
 ## Refreshing data
 
 ```powershell
-python fetch_data.py -o data.json            # market watch + daily OHLC history
+python fetch_data.py                         # full TSETMC instrument market watch
 ```
 
-The BrsApi endpoint requires a Bearer token. Set `BRS_API_KEY` in your environment
-(run locally; the GitHub Action supplies the `BRS_API_KEY` secret automatically).
-`fetch_data.py` exits non-zero if the market watch fetch fails, so CI detects failures.
+The TSETMC market-watch endpoint is public but unofficial and may be unavailable from some
+networks. `fetch_data.py` exits non-zero on an empty or invalid response so existing data is
+not overwritten by an incomplete result.
 
 Because candlestick history is fetched per symbol, the run takes longer than the old
 market-watch-only scrape; the workflow allows up to 60 minutes. BrsApi rate limits are
 handled per-symbol (failed symbols are skipped, history stored as empty).
 
-BrsApi does not provide per-symbol classification, so all symbols land in a single
-"بازار" (market) group.
+Instrument classes are derived from the TSETMC `yVal` instrument type and `flow` market code.
