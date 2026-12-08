@@ -5,11 +5,22 @@
   "use strict";
 
   var CATEGORIES = [
-    { key: "stocks", label: "سهام" },
-    { key: "funds", label: "صندوق‌ها" },
+    { key: "stocks", label: "بورس تهران" },
+    { key: "farabourse", label: "فرابورس" },
+    { key: "baseMarket", label: "بازار پایه" },
     { key: "goldFunds", label: "صندوق‌های طلا" },
-    { key: "options", label: "اختیار معامله" },
-    { key: "other", label: "سایر اوراق" },
+    { key: "fixedIncomeFunds", label: "صندوق‌های درآمد ثابت" },
+    { key: "otherFunds", label: "سایر صندوق‌ها" },
+    { key: "optionsCall", label: "اختیار خرید" },
+    { key: "optionsPut", label: "اختیار فروش" },
+    { key: "options", label: "اختیار معامله (نوع نامشخص)" },
+    { key: "bonds", label: "اوراق بدهی" },
+    { key: "rights", label: "حق تقدم" },
+    { key: "futures", label: "قراردادهای آتی" },
+    { key: "commodities", label: "کالا" },
+    { key: "energy", label: "بورس انرژی" },
+    { key: "housing", label: "تسهیلات مسکن" },
+    { key: "other", label: "سایر ابزارها" },
     { key: "crypto", label: "ارز دیجیتال" },
   ];
 
