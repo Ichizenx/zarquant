@@ -54,6 +54,7 @@
       startIndex: 0,
       playIndex: 0,
       timer: null,
+      speed: 500,
       fullBars: null,
     },
   };
@@ -102,6 +103,9 @@
     replayHint: $("#replayHint"),
     replayPlay: $("#replayPlay"),
     replayStop: $("#replayStop"),
+    replayBack: $("#replayBack"),
+    replayForward: $("#replayForward"),
+    replaySpeed: $("#replaySpeed"),
   };
 
   /* ---------------------------------------------------------------- utils */
@@ -442,10 +446,21 @@
   function replayUI() {
     var active = state.replay.active;
     var selecting = state.replay.selecting;
+    var playing = !!state.replay.timer;
     if (el.replayToggle) el.replayToggle.setAttribute("aria-pressed", active ? "true" : "false");
     if (el.replayControls) el.replayControls.hidden = !active;
-    if (el.replayPlay) el.replayPlay.hidden = !active || selecting;
-    // Keep Stop available both while choosing the start candle and while playing.
+    if (el.replayPlay) {
+      el.replayPlay.hidden = !active || selecting;
+      el.replayPlay.textContent = playing ? "Ⅱ" : "▶";
+      el.replayPlay.title = playing ? "مکث بازپخش" : "ادامه بازپخش";
+      el.replayPlay.setAttribute("aria-label", playing ? "مکث بازپخش" : "ادامه بازپخش");
+    }
+    if (el.replayBack) el.replayBack.hidden = !active || selecting;
+    if (el.replayForward) el.replayForward.hidden = !active || selecting;
+    if (el.replaySpeed) {
+      el.replaySpeed.hidden = !active || selecting;
+      el.replaySpeed.value = String(state.replay.speed);
+    }
     if (el.replayStop) el.replayStop.hidden = !active;
     if (el.replayHint) el.replayHint.hidden = !active;
     if (!active && el.replayHint) {
@@ -454,11 +469,15 @@
     }
   }
 
-  function resetReplay() {
+  function clearReplayTimer() {
     if (state.replay.timer) {
       window.clearInterval(state.replay.timer);
       state.replay.timer = null;
     }
+  }
+
+  function resetReplay() {
+    clearReplayTimer();
     state.replay.active = false;
     state.replay.selecting = false;
     state.replay.startIndex = 0;
@@ -468,15 +487,16 @@
   }
 
   function applyReplayBars(endIndex) {
-    if (!state.replay.fullBars || !candleSeries) return;
+    if (!state.replay.fullBars || !state.replay.fullBars.length || !candleSeries) return;
     var len = state.replay.fullBars.length;
-    endIndex = Math.max(0, Math.min(len - 1, endIndex));
+    endIndex = Math.max(state.replay.startIndex, Math.min(len - 1, Number(endIndex) || 0));
     candleSeries.setData(state.replay.fullBars.slice(0, endIndex + 1));
     state.replay.playIndex = endIndex;
     if (chart) chart.timeScale().fitContent();
     if (el.replayHint) {
       var b = state.replay.fullBars[endIndex];
-      el.replayHint.textContent = "نمایش تا " + (b ? b.time : "—");
+      el.replayHint.textContent = "نمایش تا " + (b ? b.time : "—") +
+        " · " + (endIndex + 1) + "/" + len;
       el.replayHint.className = "replay-hint is-ok";
     }
   }
@@ -484,15 +504,17 @@
   function enterReplay() {
     if (!state.replay.fullBars || state.replay.fullBars.length === 0) {
       showChartState("error");
-      el.empty.hidden = false;
-      el.empty.textContent = "داده‌ای برای بازپخش وجود ندارد؛ یک نماد انتخاب کنید.";
+      if (el.empty) {
+        el.empty.hidden = false;
+        el.empty.textContent = "داده‌ای برای بازپخش وجود ندارد؛ یک نماد انتخاب کنید.";
+      }
       return;
     }
+    clearReplayTimer();
     state.replay.active = true;
     state.replay.selecting = true;
     state.replay.startIndex = 0;
     state.replay.playIndex = 0;
-    // Keep the full history visible while the user chooses the starting candle.
     if (candleSeries) candleSeries.setData(state.replay.fullBars);
     if (chart) chart.timeScale().fitContent();
     if (el.replayHint) {
@@ -510,27 +532,43 @@
     replayUI();
   }
 
+  function pauseReplay() {
+    clearReplayTimer();
+    replayUI();
+  }
+
   function playReplay() {
-    if (!state.replay.active || state.replay.selecting) return;
-    if (state.replay.timer) return;
-    var len = state.replay.fullBars.length;
+    if (!state.replay.active || state.replay.selecting || state.replay.timer) return;
+    var len = state.replay.fullBars ? state.replay.fullBars.length : 0;
+    if (!len) return;
+    if (state.replay.playIndex >= len - 1) {
+      applyReplayBars(state.replay.startIndex);
+    }
     state.replay.timer = window.setInterval(function () {
-      state.replay.playIndex += 1;
-      if (state.replay.playIndex >= len) {
-        stopReplay();
+      if (state.replay.playIndex >= len - 1) {
+        pauseReplay();
         return;
       }
-      applyReplayBars(state.replay.playIndex);
-    }, 500);
+      applyReplayBars(state.replay.playIndex + 1);
+      if (state.replay.playIndex >= len - 1) pauseReplay();
+    }, state.replay.speed);
+    replayUI();
+  }
+
+  function stepReplay(direction) {
+    if (!state.replay.active || state.replay.selecting) return;
+    pauseReplay();
+    var next = state.replay.playIndex + direction;
+    applyReplayBars(next);
     replayUI();
   }
 
   function stopReplay() {
-    if (state.replay.timer) {
-      window.clearInterval(state.replay.timer);
-      state.replay.timer = null;
+    clearReplayTimer();
+    if (!state.replay.active) {
+      replayUI();
+      return;
     }
-    if (!state.replay.active) return;
     state.replay.active = false;
     state.replay.selecting = false;
     if (candleSeries && state.replay.fullBars) {
@@ -1167,8 +1205,22 @@
     if (state.replay.active) stopReplay();
     else enterReplay();
   });
-  if (el.replayPlay) el.replayPlay.addEventListener("click", function () { playReplay(); });
+  if (el.replayPlay) el.replayPlay.addEventListener("click", function () {
+    if (state.replay.timer) pauseReplay();
+    else playReplay();
+  });
   if (el.replayStop) el.replayStop.addEventListener("click", function () { stopReplay(); });
+  if (el.replayBack) el.replayBack.addEventListener("click", function () { stepReplay(-1); });
+  if (el.replayForward) el.replayForward.addEventListener("click", function () { stepReplay(1); });
+  if (el.replaySpeed) el.replaySpeed.addEventListener("change", function () {
+    var speed = Number(el.replaySpeed.value);
+    if ([1000, 500, 250, 100].indexOf(speed) < 0) return;
+    state.replay.speed = speed;
+    if (state.replay.timer) {
+      pauseReplay();
+      playReplay();
+    }
+  });
 
   el.expand.addEventListener("click", function () {
     if (!document.fullscreenElement) {
