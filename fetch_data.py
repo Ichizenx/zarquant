@@ -85,9 +85,16 @@ def classify(row):
     if symbol.startswith(("تسه", "تملی")):
         return "housing"
     if code in OPTION_CODES:
-        if "اختیارخرید" in combined or "خرید" in combined or "call" in combined:
+        # TSETMC codes observed in the live feed: 311/320 are call options,
+        # while 312/321 are put options. Prefer the instrument type code
+        # because the displayed Persian contract names are abbreviated.
+        if code in (311, 320):
             return "optionsCall"
-        if "اختیارفروش" in combined or "فروش" in combined or "put" in combined:
+        if code in (312, 321):
+            return "optionsPut"
+        if "اختیارخرید" in combined or "اختیارخ" in combined or "خرید" in combined or "call" in combined:
+            return "optionsCall"
+        if "اختیارفروش" in combined or "اختیارف" in combined or "فروش" in combined or "put" in combined:
             return "optionsPut"
         return "options"
     if code in FUND_CODES:
