@@ -242,12 +242,9 @@
 
   /* ---------------------------------------------------------------- chart (Lightweight Charts) */
   var lc = window.LightweightCharts;
-  var drawingTool = window.drawingTool;
 
   var chart = null;
   var candleSeries = null;
-  var drawingController = null;
-  var activeToolName = "pan";
 
   function initChart() {
     var container = document.getElementById("lightweight-charts-container");
@@ -307,42 +304,6 @@
       wickDownColor: "#ef4444",
     });
 
-    if (drawingTool) {
-      drawingController = drawingTool.getDrawingControllerForChart(chart);
-
-      var tools = {
-        trendline: drawingTool.createTrendLineTool({
-          lineStyle: lc.LineStyle.Solid,
-          lineWidth: 2,
-          color: "#2962ff",
-        }),
-        horizline: drawingTool.createHorizontalLineTool({
-          lineStyle: lc.LineStyle.Solid,
-          lineWidth: 2,
-          color: "#2962ff",
-        }),
-        fib: drawingTool.createFibRetracementTool({
-          lineStyle: lc.LineStyle.Dotted,
-          lineWidth: 1,
-          color: "#2962ff",
-        }),
-        brush: drawingTool.createBrushTool({
-          lineStyle: lc.LineStyle.Solid,
-          lineWidth: 2,
-          color: "#2962ff",
-        }),
-        text: drawingTool.createTextTool({
-          color: "#d1d4dc",
-          fontSize: 12,
-          fontFamily: '"Vazirmatn", "Segoe UI", Tahoma, sans-serif',
-        }),
-      };
-
-      state.drawingTools = tools;
-
-      setDrawingTool("pan");
-    }
-
     chart.subscribeCrosshairMove(function (param) {
       if (!param || !param.seriesData || !candleSeries) {
         renderLegend(null);
@@ -387,25 +348,6 @@
       });
       if (idx >= 0) state.replay.startIndex = idx;
       selectStart();
-    });
-  }
-
-  function setDrawingTool(name) {
-    if (!drawingController) return;
-    var tools = state.drawingTools || {};
-    var prev = tools[activeToolName];
-    if (prev) drawingController.removeTool(prev);
-
-    activeToolName = name;
-    var tool = tools[name];
-    if (tool) {
-      drawingController.addTool(tool);
-      drawingController.setActiveTool(tool);
-    }
-
-    document.querySelectorAll(".drawing-tool-btn").forEach(function (btn) {
-      var isOn = btn.dataset.tool === name;
-      btn.classList.toggle("is-active", isOn);
     });
   }
 
