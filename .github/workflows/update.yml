@@ -31,9 +31,9 @@ jobs:
         run: timeout 120 python fetch_data.py
 
       # fetch_crypto.py uses only the standard library (urllib + json), so CI
-      # needs no pip install. It reads the top 10 coins by market cap from
-      # CoinGecko (which does NOT block GitHub IPs) together with 90 days of
-      # OHLC history per coin, and writes crypto_data.json. The optional
+      # needs no pip install. It reads up to 250 coins by market cap from
+      # CoinGecko, aggregates genuine 30-day intraday OHLC into daily candles,
+      # and writes crypto_data.json. The optional
       # COINGECKO_API_KEY secret raises the rate limit but is not required.
       - name: Fetch CoinGecko crypto data
         id: fetch-crypto
