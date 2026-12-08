@@ -444,13 +444,27 @@
     var selecting = state.replay.selecting;
     if (el.replayToggle) el.replayToggle.setAttribute("aria-pressed", active ? "true" : "false");
     if (el.replayControls) el.replayControls.hidden = !active;
-    if (el.replayPlay) el.replayPlay.hidden = active && !selecting ? false : true;
-    if (el.replayStop) el.replayStop.hidden = active && !selecting ? true : false;
+    if (el.replayPlay) el.replayPlay.hidden = !active || selecting;
+    // Keep Stop available both while choosing the start candle and while playing.
+    if (el.replayStop) el.replayStop.hidden = !active;
     if (el.replayHint) el.replayHint.hidden = !active;
     if (!active && el.replayHint) {
       el.replayHint.textContent = "کندل شروع را انتخاب کنید";
       el.replayHint.className = "replay-hint";
     }
+  }
+
+  function resetReplay() {
+    if (state.replay.timer) {
+      window.clearInterval(state.replay.timer);
+      state.replay.timer = null;
+    }
+    state.replay.active = false;
+    state.replay.selecting = false;
+    state.replay.startIndex = 0;
+    state.replay.playIndex = 0;
+    state.replay.fullBars = [];
+    replayUI();
   }
 
   function applyReplayBars(endIndex) {
@@ -747,6 +761,7 @@
     var items = (state.data && state.data.categories[cat]) || [];
     var item = items[index];
     if (!item) return;
+    resetReplay();
     state.selected = { cat: cat, index: index };
     var token = ++state.seq;
 
@@ -905,6 +920,7 @@
   }
 
   function loadCryptoOnly() {
+    resetReplay();
     return fetch("crypto_data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("crypto_data.json HTTP " + res.status);
@@ -990,6 +1006,7 @@
   }
 
   function loadStocks() {
+    resetReplay();
     return fetch("data.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("data.json HTTP " + res.status);
