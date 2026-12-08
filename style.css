@@ -561,14 +561,14 @@ svg { display: block; }
 .wl-cols,
 .wl-row {
   display: grid;
-  grid-template-columns: minmax(44px, 1fr) 64px 64px 52px;
-  gap: 4px;
+  grid-template-columns: minmax(76px, 1fr) 56px 56px 48px;
+  gap: 3px;
   align-items: center;
 }
 
 .wl-cols {
-  padding: 0 12px 5px;
-  font-size: 10px;
+  padding: 0 10px 6px;
+  font-size: 9.5px;
   color: var(--muted);
   border-bottom: 1px solid var(--line);
   flex: 0 0 auto;
@@ -576,6 +576,21 @@ svg { display: block; }
 }
 .wl-cols span { text-align: right; }
 .wl-cols span:not(:first-child) { direction: ltr; text-align: right; }
+.wl-col-sort {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wl-col-sort:hover { color: var(--text); }
+.wl-col-sort[aria-sort="ascending"],
+.wl-col-sort[aria-sort="descending"] { color: var(--text); }
+.wl-sort-arrow { font-size: 8px; color: var(--blue); }
 
 .wl-body {
   flex: 1 1 0;
@@ -645,12 +660,13 @@ svg { display: block; }
 
 .wl-row {
   width: 100%;
-  padding: 4px 12px;
+  min-height: 43px;
+  padding: 4px 10px;
   border: 0;
   border-inline-start: 2px solid transparent;
   background: transparent;
   color: inherit;
-  font-size: 11.5px;
+  font-size: 10.5px;
   text-align: right;
   cursor: pointer;
   transition: background 0.1s ease;
@@ -662,9 +678,31 @@ svg { display: block; }
 }
 
 .wl-row .sym {
-  font-weight: 600;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wl-row .sym-ticker {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  direction: ltr;
+  text-overflow: ellipsis;
+}
+.wl-row .sym-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 12px;
   text-overflow: ellipsis;
 }
 .wl-row .scan-score {
@@ -689,13 +727,14 @@ svg { display: block; }
 .wl-row .pct {
   direction: ltr;
   text-align: right;
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-dim);
 }
-.wl-row .last { color: var(--text); }
+.wl-row .last { color: var(--text); font-weight: 600; }
 .wl-row .up { color: var(--green); }
 .wl-row .down { color: var(--red); }
 .wl-row .flat { color: var(--muted); }
