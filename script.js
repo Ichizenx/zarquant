@@ -795,8 +795,10 @@
       var sortKey = state.market === "scanner" ? "scanScore" : state.sort.key;
       var asc = state.market === "scanner" ? false : state.sort.dir === "asc";
       out.sort(function (a, b) {
-        var av = sortKey === "ch" ? Number(a.item.ch) : sortKey === "scanScore" ? a.item.scanScore : normalize(a.item.s);
-        var bv = sortKey === "ch" ? Number(b.item.ch) : sortKey === "scanScore" ? b.item.scanScore : normalize(b.item.s);
+        var av = sortKey === "ch" || sortKey === "p" || sortKey === "c"
+          ? Number(a.item[sortKey]) : sortKey === "scanScore" ? a.item.scanScore : normalize(a.item.s);
+        var bv = sortKey === "ch" || sortKey === "p" || sortKey === "c"
+          ? Number(b.item[sortKey]) : sortKey === "scanScore" ? b.item.scanScore : normalize(b.item.s);
         var aMissing = av == null || !Number.isFinite(av);
         var bMissing = bv == null || !Number.isFinite(bv);
         if (aMissing !== bMissing) return aMissing ? 1 : -1;
@@ -814,7 +816,7 @@
     return (
       '<button type="button" class="wl-row" data-cat="' + catKey + '" data-index="' + index +
       '" data-sym="' + escapeHtml(item.s) + '" title="' + escapeHtml(item.n) + '">' +
-      '<span class="sym">' + escapeHtml(item.s) +
+      '<span class="sym"><b class="sym-ticker">' + escapeHtml(item.s) + '</b><small class="sym-name">' + escapeHtml(item.n || item.s) + '</small>' +
       (state.market === "scanner" && item.scanScore != null
         ? '<small class="scan-score" title="امتیاز نسبی بر پایه داده‌های موجود بازار">' + Math.round(item.scanScore) + '</small>'
         : "") + "</span>" +
