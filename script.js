@@ -51,7 +51,7 @@
     collapsed: new Set(["other"]),
     limits: {},
     selected: null,
-    market: "crypto", // <--- تغییر یافت: فقط ارز دیجیتال
+    market: "stocks", // Start with the Iranian market; crypto remains available via the market toggle.
     cryptoLoaded: false,
     scannerData: null,
     tf: "1D",
