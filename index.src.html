@@ -110,57 +110,29 @@
               <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/>
             </svg>
           </button>
-          <button type="button" class="icon-btn sm" id="replayToggle" title="بازپخش نمودار" aria-label="بازپخش نمودار" aria-pressed="false">
+          <button type="button" class="replay-toggle" id="replayToggle" title="بازپخش نمودار" aria-label="بازپخش نمودار" aria-pressed="false">
             <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 5.5V2.5h3M3.3 2.8A6 6 0 1 1 2 9"/>
             </svg>
+            <span>Replay</span>
           </button>
           <div class="chart-replay" id="replayControls" hidden>
+            <button type="button" class="icon-btn sm" id="replayBack" title="یک کندل عقب" aria-label="یک کندل عقب" hidden>◀</button>
             <button type="button" class="icon-btn sm" id="replayPlay" title="پخش بازپخش" aria-label="پخش بازپخش" hidden>▶</button>
-            <button type="button" class="icon-btn sm" id="replayStop" title="توقف بازپخش" aria-label="توقف بازپخش" hidden>■</button>
+            <button type="button" class="icon-btn sm" id="replayForward" title="یک کندل جلو" aria-label="یک کندل جلو" hidden>▶|</button>
+            <select id="replaySpeed" class="replay-speed" aria-label="سرعت بازپخش" title="سرعت بازپخش" hidden>
+              <option value="1000">0.5x</option>
+              <option value="500" selected>1x</option>
+              <option value="250">2x</option>
+              <option value="100">5x</option>
+            </select>
+            <button type="button" class="icon-btn sm" id="replayStop" title="خروج از بازپخش" aria-label="خروج از بازپخش" hidden>■</button>
             <span class="replay-hint" id="replayHint" hidden>کندل شروع را انتخاب کنید</span>
           </div>
         </div>
       </div>
 
       <div class="chart-canvas" id="chartCanvas">
-        <div id="drawing-toolbar" class="drawing-toolbar" aria-label="ابزارهای رسم نمودار">
-          <button type="button" class="drawing-tool-btn is-active" data-tool="pan" title="جانبه‌گیر (Crosshair)" aria-label="جانبه‌گیر">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="8" cy="8" r="3.5"/>
-              <line x1="8" y1="1" x2="8" y2="3"/>
-              <line x1="8" y1="13" x2="8" y2="15"/>
-              <line x1="1" y1="8" x2="3" y2="8"/>
-              <line x1="13" y1="8" x2="15" y2="8"/>
-            </svg>
-          </button>
-          <button type="button" class="drawing-tool-btn" data-tool="trendline" title="خط روند (Trend Line)" aria-label="خط روند">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 13l10-10"/>
-            </svg>
-          </button>
-          <button type="button" class="drawing-tool-btn" data-tool="horizline" title="خط افقی (Horizontal Line)" aria-label="خط افقی">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <line x1="2" y1="8" x2="14" y2="8"/>
-            </svg>
-          </button>
-          <button type="button" class="drawing-tool-btn" data-tool="fib" title="فسبوناکی بازپردازش (Fibonacci Retracement)" aria-label="فسبوناکی بازپردازش">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 4l4 8M8 12l4-8M12 4l-4 8"/>
-            </svg>
-          </button>
-          <button type="button" class="drawing-tool-btn" data-tool="brush" title="برش (Brush)" aria-label="برش">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 4c0-2 2-4 4-4s4 2 4 4-2 4-4 4-4-2-4-4Z"/>
-              <path d="M8 8L12 12"/>
-            </svg>
-          </button>
-          <button type="button" class="drawing-tool-btn" data-tool="text" title="متن (Text)" aria-label="متن">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 4h8M4 8h6M4 12h4"/>
-            </svg>
-          </button>
-        </div>
         <div id="lightweight-charts-container"></div>
         <div class="chart-state" id="chartState" hidden>
           <span class="cs-title" id="chartStateTitle"></span>
@@ -206,9 +178,8 @@
   <div class="scrim" id="scrim" hidden></div>
 </div>
 
-<!-- Lightweight Charts + drawing plugin from CDN -->
+<!-- Lightweight Charts from CDN -->
 <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
-<script src="https://unpkg.com/lightweight-charts-drawing@1.1.0/dist/lightweight-charts-drawing.standalone.production.js"></script>
 <script src="translations.js"></script>
 <script src="script.js"></script>
 </body>
