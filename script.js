@@ -429,7 +429,7 @@
     if (state.replay.active) applyReplayBars(state.replay.playIndex);
 
     if (reset && chart) {
-      chart.fitContent();
+      chart.timeScale().fitContent();
     }
 
     renderLegend(rolled[rolled.length - 1] || null);
@@ -473,7 +473,7 @@
     endIndex = Math.max(0, Math.min(len - 1, endIndex));
     candleSeries.setData(state.replay.fullBars.slice(0, endIndex + 1));
     state.replay.playIndex = endIndex;
-    if (chart) chart.fitContent();
+    if (chart) chart.timeScale().fitContent();
     if (el.replayHint) {
       var b = state.replay.fullBars[endIndex];
       el.replayHint.textContent = "نمایش تا " + (b ? b.time : "—");
@@ -536,7 +536,7 @@
     if (candleSeries && state.replay.fullBars) {
       candleSeries.setData(state.replay.fullBars);
     }
-    if (chart) chart.fitContent();
+    if (chart) chart.timeScale().fitContent();
     replayUI();
   }
 
@@ -1103,7 +1103,7 @@
   });
 
   el.resetView.addEventListener("click", function () {
-    if (chart) chart.fitContent();
+    if (chart) chart.timeScale().fitContent();
   });
 
   el.refresh.addEventListener("click", function () { load(); });
