@@ -952,6 +952,7 @@
 
   function normalizeStockPayload(data) {
     if (!data || typeof data !== "object") throw new Error("Invalid stock data");
+    var legacySyntheticHistory = /BrsApi/i.test(String(data.source || ""));
     var categories = data.categories && typeof data.categories === "object" ? data.categories : null;
     if (!categories && Array.isArray(data.symbols)) {
       categories = {
@@ -999,7 +1000,6 @@
       });
       categories.goldFunds = verifiedGold;
     }
-    var legacySyntheticHistory = /BrsApi/i.test(String(data.source || ""));
     var normalized = {};
     CATEGORIES.forEach(function (cat) {
       var rows = Array.isArray(categories[cat.key]) ? categories[cat.key] : [];
