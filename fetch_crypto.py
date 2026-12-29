@@ -1,59 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""Fetch a real Spot crypto universe and OHLCV from CMC + public exchange APIs.
+
+CMC is the discovery/ranking source when CMC_API_KEY is configured. CoinGecko
+remains a fallback for deployments that have not configured the CMC key.
+Exchange prices, volumes and candles come only from public Spot market endpoints.
+No orders, private endpoints, synthetic candles, or estimated volume are used.
 """
-fetch_crypto.py
-
-Pulls the top 250 cryptocurrencies by market cap from CoinGecko. Genuine
-30-day OHLC history is fetched only for the top N coins to stay within free-tier
-rate limits; all market listings are retained even when history is unavailable. and writes crypto_data.json in the same
-schema Zarquant's frontend expects for data.json:
-
-    {
-      "updated": "...",
-      "source": "CoinGecko (api.coingecko.com)",
-      "counts": {"crypto": 250},
-      "categories": {
-        "crypto": [
-          {
-            "s": "BTC",            # symbol
-            "n": "Bitcoin",        # name
-            "p": 61234.5,          # last price (usd)
-            "c": 61234.5,          # close
-            "ch": 2.4,             # 24h change %
-            "v": 28_000_000_000,   # 24h volume (usd)
-            "val": 1_200_000_000_000,  # market cap (usd)
-            "t": 0,                # trades (not provided by CoinGecko)
-            "i": "bitcoin",        # coin id
-            "k": "bitcoin",        # history key (coin id)
-            "h": [                 # 90-day daily OHLC history
-              {"t": "2026-09-01", "o": 60000, "h": 61000, "l": 59000, "c": 60500, "v": 0},
-              ...
-            ]
-          }
-        ]
-      }
-    }
-
-Only the standard library is used, so CI needs no pip install.
-
-The CoinGecko Demo API key is read from the COINGECKO_API_KEY environment
-variable and sent as the `x_cg_demo_api_key` query parameter:
-
-    https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&x_cg_demo_api_key=...
-
-Endpoints used:
-  * https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&x_cg_demo_api_key=KEY
-  * https://api.coingecko.com/api/v3/coins/{id}/ohlc?vs_currency=usd&days=30&x_cg_demo_api_key=KEY
-
-Usage:
-    python fetch_crypto.py [-o crypto_data.json]
-
-Market data for up to 250 coins is fetched in one markets request. OHLC history
-is fetched only for the top 20 coins by default. Without a key, OHLC requests
-may still be rate-limited; a failed history request never removes a coin from
-the market list.
-"""
-
 import argparse
 import datetime as dt
 import json
@@ -63,219 +16,271 @@ import time
 import urllib.error
 import urllib.request
 
+CMC_API_KEY = os.environ.get("CMC_API_KEY", "").strip()
+COINGECKO_API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
 TEHRAN_TZ = dt.timezone(dt.timedelta(hours=3, minutes=30))
-
-API_KEY = os.environ.get("COINGECKO_API_KEY", "").strip()
-
-BASE_URL = "https://api.coingecko.com/api/v3"
-
-
-def api_params():
-    """Return the `x_cg_demo_api_key` query fragment when a key is configured."""
-    return "&x_cg_demo_api_key=" + API_KEY if API_KEY else ""
-
-
-def markets_url():
-    return (
-        BASE_URL
-        + "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1"
-        + api_params()
-    )
-
-
-def ohlc_url(coin_id):
-    return (
-        BASE_URL
-        + "/coins/"
-        + coin_id
-        + "/ohlc?vs_currency=usd&days=30"
-        + api_params()
-    )
-
-
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-    ),
-    "Accept": "application/json",
+CMC_URL = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
+CG_URL = "https://api.coingecko.com/api/v3/coins/markets"
+EXCHANGES = ("binance", "okx", "bybit", "kucoin", "gateio")
+TIMEFRAMES = ("15m", "1h", "4h", "1d")
+QUOTE_PRIORITY = {"USDT": 0, "USDC": 1, "USD": 2}
+EXCLUDED_BASES = {
+    "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "USDE", "DAI", "USDS",
+    "EUR", "GBP", "TRY", "BRL", "JPY", "AUD", "BIDR", "IDRT", "USTC",
 }
 
 
-def get(url, timeout=30):
-    """GET JSON from url, returning the parsed object."""
-    request = urllib.request.Request(url, headers=HEADERS)
+def http_json(url, headers=None, timeout=30):
+    request = urllib.request.Request(url, headers=headers or {"Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read()
-    return json.loads(body.decode("utf-8", "replace"))
+        return json.loads(response.read().decode("utf-8", "replace"))
 
 
-def get_with_retry(url, timeout=30, retries=4):
-    """GET JSON from url, retrying with backoff on 429 / transient errors."""
-    last_exc = None
-    for attempt in range(retries):
-        try:
-            return get(url, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001
-            last_exc = exc
-            msg = str(exc)
-            retryable = "429" in msg or "500" in msg or "502" in msg or "503" in msg
-            if attempt < retries - 1 and retryable:
-                # Back off: 5s, 15s, 30s ... to respect CoinGecko's free-tier limit.
-                time.sleep(5 * (attempt + 1) ** 2)
-                continue
-            raise
-    raise last_exc
+def fetch_cmc(limit):
+    if not CMC_API_KEY:
+        raise RuntimeError("CMC_API_KEY is not configured")
+    payload = http_json(
+        CMC_URL + "?start=1&limit=%d&convert=USD" % limit,
+        headers={"Accept": "application/json", "X-CMC_PRO_API_KEY": CMC_API_KEY},
+    )
+    if payload.get("status", {}).get("error_code", 0):
+        raise RuntimeError("CoinMarketCap API: " + str(payload["status"].get("error_message")))
+    rows = payload.get("data")
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("CoinMarketCap returned an empty or invalid listings payload")
+    items = []
+    for row in rows:
+        quote = (row.get("quote") or {}).get("USD") or {}
+        symbol = str(row.get("symbol") or "").upper()
+        if not symbol:
+            continue
+        price = quote.get("price")
+        items.append({
+            "s": symbol, "n": row.get("name") or symbol,
+            "p": float(price or 0), "c": float(price or 0),
+            "ch": float(quote.get("percent_change_24h") or 0),
+            "v": int(quote.get("volume_24h") or 0),
+            "val": int(quote.get("market_cap") or 0),
+            "t": 0, "i": str(row.get("id") or ""),
+            "k": str(row.get("slug") or row.get("id") or ""),
+            "h": [], "rank": int(row.get("cmc_rank") or 999999),
+            "exchange_ohlcv": {}, "markets": {},
+        })
+    return items, "CoinMarketCap"
 
 
-def build_history(ohlc):
-    """Aggregate genuine intraday OHLC observations into daily candles.
+def fetch_coingecko(limit):
+    params = "?vs_currency=usd&order=market_cap_desc&per_page=%d&page=1" % min(limit, 250)
+    if COINGECKO_API_KEY:
+        params += "&x_cg_demo_api_key=" + COINGECKO_API_KEY
+    rows = http_json(CG_URL + params)
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("CoinGecko returned an empty or invalid listings payload")
+    items = []
+    for rank, row in enumerate(rows, 1):
+        price = float(row.get("current_price") or 0)
+        items.append({
+            "s": str(row.get("symbol") or "").upper(),
+            "n": row.get("name") or row.get("symbol") or "",
+            "p": price, "c": price,
+            "ch": float(row.get("price_change_percentage_24h") or 0),
+            "v": int(row.get("total_volume") or 0),
+            "val": int(row.get("market_cap") or 0),
+            "t": 0, "i": str(row.get("id") or ""),
+            "k": str(row.get("id") or ""),
+            "h": [], "rank": rank, "exchange_ohlcv": {}, "markets": {},
+        })
+    return items, "CoinGecko fallback"
 
-    CoinGecko Demo OHLC responses for a 30-day window are intraday bars.
-    We combine bars by Tehran calendar date without inventing prices or volume.
-    """
-    by_day = {}
-    for row in ohlc:
-        if not isinstance(row, list) or len(row) < 5:
+
+def make_exchange(exchange_id):
+    import ccxt
+    cls = getattr(ccxt, exchange_id)
+    return cls({"enableRateLimit": True, "timeout": 30000, "options": {"defaultType": "spot"}})
+
+
+def candle_rows(rows):
+    out = []
+    for row in rows or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 6:
             continue
         try:
-            day = dt.datetime.fromtimestamp(row[0] / 1000.0, tz=TEHRAN_TZ).date().isoformat()
-            o, h, low, c = (float(row[i]) for i in range(1, 5))
+            stamp = int(row[0])
+            values = [float(row[i]) for i in range(1, 6)]
+            if stamp <= 0 or any(v < 0 for v in values):
+                continue
+            opened, high, low, close, volume = values
+            if min(opened, high, low, close) <= 0 or high < max(opened, close, low) or low > min(opened, close, high):
+                continue
+            date = dt.datetime.fromtimestamp(stamp / 1000, tz=dt.timezone.utc).isoformat()
+            out.append({"t": date, "o": opened, "h": high, "l": low, "c": close, "v": volume})
         except (TypeError, ValueError, OverflowError, OSError):
             continue
-        if not all(value > 0 for value in (o, h, low, c)):
-            continue
-        bar = by_day.get(day)
-        if bar is None:
-            by_day[day] = {"t": day, "o": o, "h": h, "l": low, "c": c, "v": 0}
-        else:
-            bar["h"] = max(bar["h"], h)
-            bar["l"] = min(bar["l"], low)
-            bar["c"] = c
-    return [by_day[key] for key in sorted(by_day)]
-
-def fetch_top_coins():
-    data = get(markets_url())
-    if not isinstance(data, list):
-        raise RuntimeError("unexpected CoinGecko markets payload: %r" % type(data).__name__)
-    return data
+    return out
 
 
-def save_payload(path, items):
-    """Atomically save the current market list and any history fetched so far."""
-    payload = {
-        "updated": dt.datetime.now(TEHRAN_TZ).isoformat(timespec="seconds"),
-        "source": "CoinGecko (api.coingecko.com)",
-        "counts": {"crypto": len(items)},
-        "categories": {"crypto": items},
-    }
-    temp_path = path + ".tmp"
-    with open(temp_path, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
-    os.replace(temp_path, path)
-    return payload
+def fetch_exchange_data(items, history_limit, candle_limit):
+    by_symbol = {}
+    for item in items:
+        by_symbol.setdefault(item["s"], []).append(item)
+    report = {}
+    snapshots = {}
+    for exchange_id in EXCHANGES:
+        exchange_report = {"status": "pending", "markets": 0, "tickers": 0, "candles": 0}
+        try:
+            exchange = make_exchange(exchange_id)
+            markets = exchange.load_markets()
+            spot_pairs = {}
+            for symbol, market in markets.items():
+                if not market.get("spot") or market.get("active") is False:
+                    continue
+                base = str(market.get("base") or "").upper()
+                quote = str(market.get("quote") or "").upper()
+                if not base or base in EXCLUDED_BASES or quote not in QUOTE_PRIORITY:
+                    continue
+                if any(tag in base for tag in ("UP", "DOWN", "BULL", "BEAR", "3L", "3S", "5L", "5S")):
+                    continue
+                current = spot_pairs.get(base)
+                candidate = (QUOTE_PRIORITY[quote], symbol, market)
+                if current is None or candidate[0] < current[0]:
+                    spot_pairs[base] = candidate
+            exchange_report["markets"] = len(spot_pairs)
+            try:
+                tickers = exchange.fetch_tickers()
+            except Exception as exc:
+                tickers = {}
+                exchange_report["ticker_warning"] = str(exc)[:240]
+            exchange_report["tickers"] = len(tickers)
+            snapshots[exchange_id] = {}
+            for base, (_, symbol, market) in spot_pairs.items():
+                ticker = tickers.get(symbol) or {}
+                last = ticker.get("last")
+                quote_volume = ticker.get("quoteVolume")
+                if last is None:
+                    continue
+                try:
+                    last = float(last)
+                    quote_volume = float(quote_volume) if quote_volume is not None else None
+                except (TypeError, ValueError):
+                    continue
+                if last <= 0:
+                    continue
+                snapshots[exchange_id][base] = {
+                    "symbol": symbol, "last": last, "quote": market.get("quote"),
+                    "quote_volume": quote_volume,
+                    "percentage": ticker.get("percentage"),
+                    "timestamp": ticker.get("timestamp"),
+                }
+                for item in by_symbol.get(base, []):
+                    item["markets"][exchange_id] = snapshots[exchange_id][base]
+
+            ranked = sorted(
+                (item for item in items if item["s"] in snapshots[exchange_id]),
+                key=lambda item: item.get("rank", 999999),
+            )[:history_limit]
+            for item in ranked:
+                market_info = snapshots[exchange_id].get(item["s"])
+                if not market_info:
+                    continue
+                symbol = market_info["symbol"]
+                exchange_history = {}
+                for timeframe in TIMEFRAMES:
+                    if timeframe not in getattr(exchange, "timeframes", {}):
+                        continue
+                    try:
+                        rows = exchange.fetch_ohlcv(symbol, timeframe=timeframe, limit=candle_limit)
+                        bars = candle_rows(rows)
+                        if bars:
+                            exchange_history[timeframe] = bars
+                            exchange_report["candles"] += len(bars)
+                    except Exception as exc:
+                        exchange_report.setdefault("ohlcv_warnings", []).append(
+                            "%s %s: %s" % (symbol, timeframe, str(exc)[:140])
+                        )
+                if exchange_history:
+                    item["exchange_ohlcv"][exchange_id] = exchange_history
+                    if not item["h"] and exchange_history.get("1d"):
+                        item["h"] = [
+                            {**bar, "t": bar["t"][:10]} for bar in exchange_history["1d"]
+                        ]
+            exchange_report["status"] = "ok" if snapshots[exchange_id] else "no_spot_tickers"
+        except Exception as exc:
+            exchange_report["status"] = "error"
+            exchange_report["error"] = str(exc)[:300]
+        report[exchange_id] = exchange_report
+        print("%s: %s | spot assets=%d | candles=%d" % (
+            exchange_id, exchange_report["status"], exchange_report["tickers"],
+            exchange_report["candles"]), flush=True)
+    return report
+
+
+def save_json(path, payload):
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+    os.replace(temp, path)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Write CoinGecko top-250 crypto market data to crypto_data.json."
-    )
-    parser.add_argument(
-        "-o", "--out", default="crypto_data.json", help="output file (default crypto_data.json)"
-    )
-    parser.add_argument(
-        "--history-limit",
-        type=int,
-        default=5,
-        help="number of top-ranked coins to fetch OHLC history for (default 5)",
-    )
-    parser.add_argument(
-        "--delay",
-        type=float,
-        default=0.0,
-        help="seconds to sleep between per-coin OHLC requests (default 0)",
-    )
+    parser = argparse.ArgumentParser(description="Fetch CMC crypto listings and exchange Spot data.")
+    parser.add_argument("-o", "--out", default="crypto_data.json")
+    parser.add_argument("--limit", type=int, default=250)
+    parser.add_argument("--history-limit", type=int, default=10,
+                        help="top-ranked assets per exchange to fetch candles for")
+    parser.add_argument("--candle-limit", type=int, default=100)
+    parser.add_argument("--skip-exchanges", action="store_true")
     args = parser.parse_args(argv)
-
-    if not API_KEY:
-        sys.stderr.write(
-            "warning: COINGECKO_API_KEY is not set; using the unauthenticated "
-            "CoinGecko tier which is more rate-limit prone.\\n"
-        )
-
+    limit = max(1, min(args.limit, 5000))
     try:
-        coins = fetch_top_coins()
-    except Exception as exc:  # noqa: BLE001
-        sys.stderr.write("error: CoinGecko markets fetch failed: %s\\n" % exc)
-        return 1
-    if not coins:
-        sys.stderr.write("error: CoinGecko returned an empty coin list\\n")
-        return 1
-
-    # Build and persist the complete market list BEFORE making any OHLC calls.
-    # A timeout/rate limit during chart history can therefore never erase listings.
-    crypto_items = []
-    for rank, coin in enumerate(coins, start=1):
-        coin_id = coin.get("id")
-        symbol = (coin.get("symbol") or "").upper()
-        name = coin.get("name") or symbol
-        price = coin.get("current_price") or 0.0
-        change = coin.get("price_change_percentage_24h")
-        change = 0.0 if change is None else float(change)
-        volume = coin.get("total_volume") or 0.0
-        market_cap = coin.get("market_cap") or 0.0
-        crypto_items.append(
-            {
-                "s": symbol,
-                "n": name,
-                "p": round(float(price), 4),
-                "c": round(float(price), 4),
-                "ch": round(change, 2),
-                "v": int(volume),
-                "val": int(market_cap),
-                "t": 0,
-                "i": coin_id or "",
-                "k": coin_id or "",
-                "h": [],
-            }
-        )
-
-    crypto_items.sort(key=lambda item: item["val"], reverse=True)
-    payload = save_payload(args.out, crypto_items)
-    print(
-        "Saved market listings first: crypto=%d at %s"
-        % (len(crypto_items), payload["updated"]),
-        flush=True,
-    )
-
-    # Chart history is optional and is saved after every successful coin.
-    history_limit = max(0, min(args.history_limit, len(crypto_items)))
-    for rank, item in enumerate(crypto_items[:history_limit], start=1):
-        coin_id = item.get("i")
-        if not coin_id:
-            continue
         try:
-            item["h"] = build_history(get_with_retry(ohlc_url(coin_id)))
-            payload = save_payload(args.out, crypto_items)
-            print(
-                "  history %d/%d %s candles=%d (saved)"
-                % (rank, history_limit, item["s"], len(item["h"])),
-                flush=True,
-            )
-        except Exception as exc:  # noqa: BLE001
-            sys.stderr.write(
-                "warning: OHLC fetch failed for %s (%s): %s\\n" % (item["s"], coin_id, exc)
-            )
-        if args.delay > 0 and rank < history_limit:
-            time.sleep(args.delay)
+            items, discovery_source = fetch_cmc(limit)
+        except Exception as cmc_error:
+            print("CoinMarketCap unavailable; trying CoinGecko fallback: %s" % cmc_error,
+                  file=sys.stderr, flush=True)
+            items, discovery_source = fetch_coingecko(limit)
+    except Exception as exc:
+        print("ERROR: no valid crypto discovery source: %s" % exc, file=sys.stderr)
+        return 1
+    if not items:
+        print("ERROR: empty crypto universe; preserving existing output", file=sys.stderr)
+        return 1
 
-    print(
-        "Wrote %s: crypto=%d at %s"
-        % (args.out, len(crypto_items), payload["updated"]),
-        flush=True,
-    )
+    exchanges = {}
+    if not args.skip_exchanges:
+        try:
+            exchanges = fetch_exchange_data(items, max(0, args.history_limit),
+                                            max(10, min(args.candle_limit, 500)))
+        except Exception as exc:
+            print("WARNING: exchange scan failed: %s" % exc, file=sys.stderr)
+
+    # Preserve the legacy frontend schema while adding richer, source-labelled fields.
+    for item in items:
+        item["p"] = round(float(item.get("p") or 0), 12)
+        item["c"] = item["p"]
+        item["ch"] = round(float(item.get("ch") or 0), 4)
+        item["v"] = int(item.get("v") or 0)
+        item["val"] = int(item.get("val") or 0)
+        item["h"] = item.get("h") or []
+    payload = {
+        "updated": dt.datetime.now(TEHRAN_TZ).isoformat(timespec="seconds"),
+        "source": discovery_source,
+        "data_sources": {
+            "discovery": discovery_source,
+            "exchange_spot": list(EXCHANGES),
+            "timeframes": list(TIMEFRAMES),
+        },
+        "exchange_status": exchanges,
+        "counts": {"crypto": len(items)},
+        "categories": {"crypto": items},
+    }
+    save_json(args.out, payload)
+    print("Saved %s: assets=%d, discovery=%s" % (args.out, len(items), discovery_source),
+          flush=True)
+    if not args.skip_exchanges and not any(v.get("status") == "ok" for v in exchanges.values()):
+        print("WARNING: listings saved, but no exchange supplied valid Spot ticker data.",
+              file=sys.stderr)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
