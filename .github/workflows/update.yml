@@ -2,7 +2,7 @@ name: Update market data
 
 on:
   push:
-    branches: [main]
+    branches: [main, backup/pre-crypto-integration-20261229]
     paths:
       - "fetch_data.py"
       - "fetch_crypto.py"
